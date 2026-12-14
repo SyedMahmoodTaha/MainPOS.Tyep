@@ -1,0 +1,13 @@
+node_modules/
+release/
+dist/
+*.exe
+*.dmg
+*.zip
+*.app/
+.DS_Store
+.env
+*.sqlite
+*.db
+/PFLTB
+Menu.csv

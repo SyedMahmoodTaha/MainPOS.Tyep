@@ -1,0 +1,48 @@
+const { contextBridge, ipcRenderer } = require("electron");
+
+contextBridge.exposeInMainWorld("tyepDesktop", {
+    authenticate: (credentials) => ipcRenderer.invoke("tyep:authenticate", credentials),
+    signOut: () => ipcRenderer.invoke("tyep:sign-out"),
+    getUsers: () => ipcRenderer.invoke("tyep:get-users"),
+    getLoginUsers: () => ipcRenderer.invoke("tyep:get-login-users"),
+    getStaffUsers: () => ipcRenderer.invoke("tyep:get-staff-users"),
+    getMyAccount: () => ipcRenderer.invoke("tyep:get-my-account"),
+    updateMyAccount: (account) => ipcRenderer.invoke("tyep:update-my-account", account),
+    getShopStaff: () => ipcRenderer.invoke("tyep:get-shop-staff"),
+    setShopStaff: (staff) => ipcRenderer.invoke("tyep:set-shop-staff", staff),
+    setUsers: (users) => ipcRenderer.invoke("tyep:set-users", users),
+    printOrder: (payload) => ipcRenderer.invoke("tyep:print-order", payload),
+    getPrinters: () => ipcRenderer.invoke("tyep:get-printers"),
+    getPrinterSettings: () => ipcRenderer.invoke("tyep:get-printer-settings"),
+    setPrinterSettings: (settings) => ipcRenderer.invoke("tyep:set-printer-settings", settings),
+    exportSalesReport: (payload) => ipcRenderer.invoke("tyep:export-sales-report", payload),
+    getCatalog: () => ipcRenderer.invoke("tyep:get-catalog"),
+    saveCatalog: (catalog) => ipcRenderer.invoke("tyep:save-catalog", catalog),
+    getTables: () => ipcRenderer.invoke("tyep:get-tables"),
+    saveTables: (tables) => ipcRenderer.invoke("tyep:save-tables", tables),
+    getOrders: () => ipcRenderer.invoke("tyep:get-orders"),
+    saveOrders: (orders) => ipcRenderer.invoke("tyep:save-orders", orders),
+    onOrdersSynced: (callback) => {
+        const listener = (_event, orders) => callback(orders);
+        ipcRenderer.on("tyep:orders-synced", listener);
+        return () => ipcRenderer.removeListener("tyep:orders-synced", listener);
+    },
+    getCustomers: () => ipcRenderer.invoke("tyep:get-customers"),
+    getCustomerByPhone: (phone) => ipcRenderer.invoke("tyep:get-customer-by-phone", phone),
+    saveCustomerNotes: ({ customerId, notes }) => ipcRenderer.invoke("tyep:save-customer-notes", { customerId, notes }),
+    prepareCleanWindowsData: () => ipcRenderer.invoke("tyep:prepare-clean-windows-data"),
+    getSyncSettings: () => ipcRenderer.invoke("tyep:get-sync-settings"),
+    getSyncStatus: () => ipcRenderer.invoke("tyep:get-sync-status"),
+    disconnectSyncClient: (clientId) => ipcRenderer.invoke("tyep:disconnect-sync-client", clientId),
+    approveSyncClient: (requestId) => ipcRenderer.invoke("tyep:approve-sync-client", requestId),
+    rejectSyncClient: (requestId) => ipcRenderer.invoke("tyep:reject-sync-client", requestId),
+    revokeSyncClient: (clientId) => ipcRenderer.invoke("tyep:revoke-sync-client", clientId),
+    setSyncSettings: (settings) => ipcRenderer.invoke("tyep:set-sync-settings", settings),
+    syncOrders: (orders) => ipcRenderer.invoke("tyep:sync-orders", orders),
+    applySyncState: (snapshot) => ipcRenderer.invoke("tyep:apply-sync-state", snapshot),
+    onSyncState: (callback) => {
+        const listener = (_event, snapshot) => callback(snapshot);
+        ipcRenderer.on("tyep:sync-state", listener);
+        return () => ipcRenderer.removeListener("tyep:sync-state", listener);
+    },
+});
