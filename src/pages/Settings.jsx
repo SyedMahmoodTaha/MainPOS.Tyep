@@ -1,7 +1,22 @@
 import { useEffect, useState } from "react";
 import { FaArrowLeft, FaPrint, FaReceipt } from "react-icons/fa6";
 import { Link } from "react-router-dom";
-import { readWebPrinterSettings, saveWebPrinterSettings } from "../utils/orderStorage";
+import { printOrder, readWebPrinterSettings, saveWebPrinterSettings } from "../utils/orderStorage";
+
+const testBill = {
+    orderNumber: "TEST-001",
+    orderType: "Parcel",
+    orderDetails: { customerName: "Printer Test", phone: "9000000000" },
+    cart: [
+        { id: "test-1", name: "Mango Lassi", quantity: 1, price: 90 },
+        { id: "test-2", name: "Veg Sandwich", quantity: 2, price: 120 },
+        { id: "test-3", name: "French Fries", quantity: 1, price: 70 },
+    ],
+    charges: {},
+    subtotal: 400,
+    total: 400,
+    createdAt: "2026-01-15T12:00:00",
+};
 
 const Settings = () => {
     const [printers, setPrinters] = useState([]);
@@ -14,8 +29,9 @@ const Settings = () => {
                 try {
                     const [availablePrinters, savedSettings] = await Promise.all([window.tyepDesktop.getPrinters(), window.tyepDesktop.getPrinterSettings()]);
                     setPrinters(availablePrinters);
+                    const defaultPrinter = availablePrinters.find((printer) => printer.isDefault);
                     setSettings(Object.fromEntries(["kitchen", "cashier"].map((destination) => {
-                        const value = savedSettings?.[destination];
+                        const value = savedSettings?.[destination] || defaultPrinter?.name || "";
                         if (value && typeof value === "object" && value.host) return [destination, { type: "ip", host: value.host, port: Number(value.port) || 9100 }];
                         if (typeof value === "string" && /^\d{1,3}(?:\.\d{1,3}){3}$/.test(value.trim())) return [destination, { type: "ip", host: value.trim(), port: 9100 }];
                         return [destination, value || ""];
@@ -49,6 +65,27 @@ const Settings = () => {
         setMessage("Printer settings saved");
     };
 
+    const printTestBill = async () => {
+        const cashierPrinter = settings.cashier;
+        if (!cashierPrinter || (typeof cashierPrinter === "object" && !cashierPrinter.host)) {
+            setMessage("Choose a cashier printer before printing a test bill");
+            return;
+        }
+        try {
+            if (window.tyepDesktop) {
+                await window.tyepDesktop.setPrinterSettings(settings);
+            } else {
+                saveWebPrinterSettings(settings);
+            }
+            setMessage("Sending test bill to the cashier printer...");
+            const printed = await printOrder(testBill, "cashier", { includeKitchenCopy: false });
+            setMessage(printed ? "Test bill sent to the cashier printer" : "Test bill could not be printed");
+        } catch (error) {
+            console.error("Could not print test bill", error);
+            setMessage(`Could not print test bill: ${error.message}`);
+        }
+    };
+
     return (
         <main className="min-h-screen bg-[#1f1f1f] px-4 py-6 text-[#f5f5f5] sm:px-6">
             <div className="mx-auto max-w-2xl">
@@ -57,7 +94,7 @@ const Settings = () => {
                     <div className="mb-6 flex items-center gap-3"><FaPrint className="text-[#d3d3d3]" /><p className="text-[#ababab]">Choose an installed printer or enter a network printer IP.</p></div>
                     {["kitchen", "cashier"].map((destination) => <label key={destination} className="mb-4 grid gap-2 text-sm font-medium capitalize text-[#ababab]">{destination} printer<select value={typeof settings[destination] === "object" ? "ip" : "system"} onChange={(event) => setSettings((current) => ({ ...current, [destination]: event.target.value === "ip" ? { type: "ip", host: "", port: 9100 } : "" }))} className="rounded-[12px] border border-[#444] bg-[#1f1f1f] px-3 py-3 text-[#f5f5f5] outline-none focus:border-[#d3d3d3]"><option value="system">Installed printer</option><option value="ip">Network printer IP</option></select>{typeof settings[destination] === "object" ? <div className="grid grid-cols-[1fr_6rem] gap-2"><input required placeholder="192.168.1.50" value={settings[destination].host} onChange={(event) => setSettings((current) => ({ ...current, [destination]: { ...current[destination], host: event.target.value.trim() } }))} className="rounded-[12px] border border-[#444] bg-[#1f1f1f] px-3 py-3 text-[#f5f5f5] outline-none" /><input required type="text" inputMode="numeric" placeholder="9100" value={settings[destination].port} onChange={(event) => setSettings((current) => ({ ...current, [destination]: { ...current[destination], port: Number(event.target.value) || 9100 } }))} className="rounded-[12px] border border-[#444] bg-[#1f1f1f] px-3 py-3 text-[#f5f5f5] outline-none" /></div> : <select required value={settings[destination]} onChange={(event) => setSettings((current) => ({ ...current, [destination]: event.target.value }))} className="rounded-[12px] border border-[#444] bg-[#1f1f1f] px-3 py-3 text-[#f5f5f5] outline-none"><option value="">Select installed printer</option>{printers.map((printer) => <option key={printer.name} value={printer.name}>{printer.displayName || printer.name}</option>)}</select>}</label>)}
                     <Link to="/bill-printing-preferences" className="mt-6 flex items-center gap-3 rounded-[14px] border border-[#444] bg-[#1f1f1f] px-4 py-4 text-sm font-semibold text-[#f5f5f5] transition-colors hover:bg-[#3a3a3a]"><FaReceipt className="text-[#d3d3d3]" /><span><span className="block">Bill printing preference</span><span className="mt-1 block text-xs font-normal text-[#ababab]">Choose or create a completely editable bill layout</span></span></Link>
-                    <div className="mt-6 flex flex-col gap-3 sm:flex-row"><button type="submit" className="rounded-[12px] bg-[#d3d3d3] px-5 py-3 font-semibold text-[#1a1a1a] hover:bg-white">Save printer settings</button></div>
+                    <div className="mt-6 flex flex-col gap-3 sm:flex-row"><button type="submit" className="rounded-[12px] bg-[#d3d3d3] px-5 py-3 font-semibold text-[#1a1a1a] hover:bg-white">Save printer settings</button><button type="button" onClick={() => void printTestBill()} className="rounded-[12px] border border-[#555] px-5 py-3 font-semibold text-[#f5f5f5] hover:bg-[#3a3a3a]">Print test bill</button></div>
                     {message && <p className="mt-4 text-sm text-[#a7d7a7]">{message}</p>}
                 </form>
             </div>

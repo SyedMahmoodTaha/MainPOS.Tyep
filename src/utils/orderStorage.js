@@ -612,6 +612,7 @@ const printSingleOrder = async (order, destination, selectedTemplate, templateDe
             html,
             order,
             destination,
+            templateDestination,
             paperWidth: selectedTemplate?.paperWidth === 58 ? 58 : 80,
         });
         return true;
@@ -623,7 +624,21 @@ const printSingleOrder = async (order, destination, selectedTemplate, templateDe
     printWindow.document.close();
     printWindow.focus();
     printWindow.onafterprint = () => printWindow.close();
-    printWindow.print();
+    void (async () => {
+        if (printWindow.document.fonts?.ready) await printWindow.document.fonts.ready;
+        await Promise.all([...printWindow.document.images].map((image) => (
+            typeof image.decode === "function"
+                ? image.decode().catch(() => undefined)
+                : new Promise((resolve) => {
+                    if (image.complete) resolve();
+                    else {
+                        image.onload = resolve;
+                        image.onerror = resolve;
+                    }
+                })
+        )));
+        printWindow.print();
+    })();
     return true;
 };
 

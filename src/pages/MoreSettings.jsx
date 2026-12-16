@@ -1,4 +1,4 @@
-import { FaArrowLeft, FaBolt } from "react-icons/fa6";
+import { FaArrowLeft, FaBolt, FaCircleInfo } from "react-icons/fa6";
 import { Link } from "react-router-dom";
 import { getCurrentUser } from "../utils/auth";
 import { quickActionOptions, readQuickActionIds } from "../utils/quickActions";
@@ -30,6 +30,15 @@ const MoreSettings = () => {
                         <span>
                             <span className="block font-semibold">Quick Action Settings</span>
                             <span className="mt-1 block text-sm text-[#ababab]">Choose shortcuts for the home screen</span>
+                        </span>
+                    </Link>
+                    <Link to="/version" state={{ from: "/more-settings" }} className="flex items-start gap-4 rounded-[20px] bg-[#2a2a2a] p-5 transition-colors hover:bg-[#353535] focus:outline-none focus:ring-2 focus:ring-[#d3d3d3]">
+                        <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[#3a3a3a] text-[#d3d3d3]">
+                            <FaCircleInfo className="size-5" />
+                        </span>
+                        <span>
+                            <span className="block font-semibold">Version</span>
+                            <span className="mt-1 block text-sm text-[#ababab]">App details and software updates</span>
                         </span>
                     </Link>
                 </div>

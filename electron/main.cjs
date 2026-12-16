@@ -1,4 +1,5 @@
 const { app, BrowserWindow, ipcMain, dialog, nativeImage } = require("electron");
+const { autoUpdater } = require("electron-updater");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
 const os = require("node:os");
@@ -23,19 +24,17 @@ const {
     prepareCleanWindowsData,
 } = require("./db-core.cjs");
 
-const envPath = app.isPackaged ? path.join(process.resourcesPath, ".env") : path.join(__dirname, "../.env");
-try {
-    fs.readFileSync(envPath, "utf8").split(/\r?\n/).forEach((line) => {
-        const match = line.match(/^([A-Z0-9_]+)=(.*)$/);
-        if (match && !process.env[match[1]]) process.env[match[1]] = match[2].trim().replace(/^['"]|['"]$/g, "");
-    });
-} catch {
+if (!app.isPackaged) {
+    try {
+        fs.readFileSync(path.join(__dirname, "../.env"), "utf8").split(/\r?\n/).forEach((line) => {
+            const match = line.match(/^(PFL_(?:KITCHEN|CASHIER)_PRINTER)=(.*)$/);
+            if (match && !process.env[match[1]]) process.env[match[1]] = match[2].trim().replace(/^['"]|['"]$/g, "");
+        });
+    } catch (error) {
+        if (error.code !== "ENOENT") console.error("Could not read development printer settings:", error.message);
+    }
 }
 
-const configuredAccounts = [
-    { name: process.env.VITE_CASHIER_NAME, username: process.env.VITE_CASHIER_USERNAME, password: process.env.VITE_CASHIER_PASSWORD, role: "Cashier" },
-    { name: process.env.VITE_ADMIN_NAME, username: process.env.VITE_ADMIN_USERNAME, password: process.env.VITE_ADMIN_PASSWORD, role: "Admin" },
-];
 const authenticatedUsers = new Map();
 const syncPasswordHashCache = new Map();
 const passwordHashForSync = (username, password) => {
@@ -66,6 +65,17 @@ const syncSettingsPath = () => path.join(app.getPath("userData"), "sync-settings
 const syncClientsPath = () => path.join(app.getPath("userData"), "sync-clients.json");
 const usersPath = () => path.join(app.getPath("userData"), "users.json");
 const shopStaffPath = () => path.join(app.getPath("userData"), "shop-staff.json");
+const updaterLogPath = () => path.join(app.getPath("userData"), "updater.log");
+const logUpdaterError = (error) => {
+    const message = error instanceof Error ? error.stack || error.message : String(error);
+    const entry = `${new Date().toISOString()} Auto-update error: ${message}\n`;
+    console.error(entry.trimEnd());
+    try {
+        fs.appendFileSync(updaterLogPath(), entry, "utf8");
+    } catch (writeError) {
+        console.error("Could not write auto-update error to updater.log:", writeError.message);
+    }
+};
 const readShopStaff = () => {
     try {
         const staff = JSON.parse(fs.readFileSync(shopStaffPath(), "utf8"));
@@ -117,21 +127,11 @@ const readUsers = () => {
     try {
         const storedUsers = JSON.parse(fs.readFileSync(usersPath(), "utf8"));
         if (!Array.isArray(storedUsers)) throw new Error("users.json must contain an array");
-        const configuredUsers = configuredAccounts.map((user) => {
-            const override = storedUsers.find((stored) => stored.originalUsername === user.username || stored.username === user.username);
-            return { ...user, ...override, originalUsername: override?.originalUsername || user.username };
-        });
-        return configuredUsers.concat(storedUsers.filter((stored) => !configuredAccounts.some((configured) => stored.originalUsername === configured.username || stored.username === configured.username)));
+        return storedUsers;
     } catch (error) {
-        if (error.code === "ENOENT") {
-            const initialUsers = configuredAccounts
-                .filter((user) => user.name && user.username && user.password)
-                .map((user) => ({ ...user, originalUsername: user.username }));
-            writeUsers(initialUsers);
-            return initialUsers;
-        }
+        if (error.code === "ENOENT") return [];
         console.error("Could not read users.json:", error.message);
-        return configuredAccounts;
+        throw error;
     }
 };
 const writeUsers = (users) => {
@@ -207,6 +207,38 @@ const publicUser = (user, includeStaffProfile = false) => ({
     originalUsername: user.originalUsername || user.username,
     ...(includeStaffProfile ? { memberType: "pos-user", staffProfile: normalizeStaffProfile(user.staffProfile) } : {}),
 });
+const getAccountSetupStatus = () => ({
+    needsSetup: readUsers().length === 0,
+    isSyncClient: readSyncSettings().mode === "client",
+});
+const createInitialAdmin = (event, details = {}) => {
+    if (readSyncSettings().mode === "client") {
+        throw new Error("Create the first Admin account on the sync host. This client will receive it after it connects.");
+    }
+    if (readUsers().length > 0) throw new Error("An account already exists. Sign in with an existing Admin account.");
+
+    const accountDetails = details && typeof details === "object" && !Array.isArray(details) ? details : {};
+    const name = typeof accountDetails.name === "string" ? accountDetails.name.trim() : "";
+    const username = typeof accountDetails.username === "string" ? accountDetails.username.trim() : "";
+    const password = typeof accountDetails.password === "string" ? accountDetails.password : "";
+    if (!name || name.length > 120) throw new Error("Enter a name of 120 characters or fewer.");
+    if (!username || username.length > 120) throw new Error("Enter a username of 120 characters or fewer.");
+    if (password.length < 8 || password.length > 256) throw new Error("Choose a password between 8 and 256 characters long.");
+
+    const admin = {
+        name,
+        username,
+        password,
+        role: "Admin",
+        originalUsername: username,
+        staffProfile: normalizeStaffProfile(),
+    };
+    writeUsers([admin]);
+    authenticatedUsers.set(event.sender.id, { username, role: "Admin" });
+    event.sender.once("destroyed", () => authenticatedUsers.delete(event.sender.id));
+    broadcastSyncState();
+    return { name, username, role: "Admin" };
+};
 const setManagedUsers = (event, users) => {
     const currentUser = requireAuthenticatedUser(event, ["Admin", "Manager", "Assistant Manager"]);
     if (readSyncSettings().mode === "client") {
@@ -231,6 +263,9 @@ const setManagedUsers = (event, users) => {
                 staffProfile: normalizeStaffProfile(user.staffProfile ?? existing?.staffProfile),
             };
         });
+        if (!updatedUsers.some((user) => user.role === "Admin")) {
+            throw new Error("Keep at least one Admin account so you can manage Tyep POS.");
+        }
         if (new Set(updatedUsers.map((user) => user.username)).size !== updatedUsers.length) {
             throw new Error("Usernames must be unique.");
         }
@@ -464,15 +499,16 @@ const resolvePrinterSetting = async (event, destination) => {
     if (configured && (typeof configured === "string" ? configured.trim() : configured.host)) {
         return configured;
     }
-    if (!event?.sender?.getPrintersAsync) return configured;
-    try {
-        const printers = await event.sender.getPrintersAsync();
-        if (!printers?.length) return configured;
-        const fallbackPrinter = printers[0]?.name || printers[0]?.displayName || "";
-        return fallbackPrinter || configured;
-    } catch {
-        return configured;
+    if (!event?.sender?.getPrintersAsync) {
+        throw new Error(`No ${destination} printer is selected, and Windows could not find a default printer. Choose one in Printer Settings.`);
     }
+    const printers = await event.sender.getPrintersAsync();
+    const defaultPrinter = printers.find((candidate) => candidate.isDefault);
+    const defaultPrinterName = defaultPrinter?.name || defaultPrinter?.displayName || "";
+    if (!defaultPrinterName) {
+        throw new Error(`No ${destination} printer is selected, and Windows has no default printer. Choose one in Printer Settings.`);
+    }
+    return defaultPrinterName;
 };
 
 const writePrinterSettings = (settings) => {
@@ -596,7 +632,7 @@ const createEscPosReceipt = (order, destination, template) => {
         output.push("\x1d\x56\x00");
         return serializeOutput();
     }
-    if (template?.layout === "lassi-shop" && destination !== "kitchen") {
+    if (template?.layout === "lassi-shop") {
         const items = Array.isArray(order.cart) ? order.cart : [];
         const customerName = order.orderDetails?.customerName || order.customerName || "Walk-in";
         const phone = String(order.orderDetails?.phone || order.phone || "").replace(/\D/g, "");
@@ -807,6 +843,18 @@ let syncClients = new Set();
 let syncClientDetails = new Map();
 let pendingSyncClients = new Map();
 let posWindow = null;
+let updateReady = false;
+let updateStatus = "idle";
+let updateAvailableVersion = "";
+let updateReleaseNotes = "";
+let lastUpdateCheckAt = null;
+
+const sendUpdateStatus = (status, extra = {}) => {
+    updateStatus = status;
+    if (posWindow && !posWindow.isDestroyed()) {
+        posWindow.webContents.send("tyep:update-status", { status, ...extra });
+    }
+};
 
 const readApprovedSyncClients = () => {
     try {
@@ -850,6 +898,7 @@ const createSyncSnapshot = (ackUpdateId = "") => {
     return {
         type: "sync-state",
         version: 1,
+        appVersion: app.getVersion(),
         syncedAt: new Date().toISOString(),
         ...(ackUpdateId ? { ackUpdateId } : {}),
         databaseTables,
@@ -1140,7 +1189,12 @@ const createWindow = () => {
     return window;
 };
 
-const printOrder = async (event, { html, order, destination, paperWidth }) => {
+const printOrder = async (event, payload = {}) => {
+    const { html, order, destination, paperWidth, templateDestination } = payload;
+    const layoutDestination = templateDestination || destination;
+    if (typeof html !== "string" || !html.trim()) {
+        throw new Error("This bill is empty, so it was not printed. Check the bill layout and try again.");
+    }
     const printer = await resolvePrinterSetting(event, destination);
     const networkPrinter = typeof printer === "object" && printer && printer.host
         ? { host: printer.host, port: Number(printer.port) || 9100 }
@@ -1149,52 +1203,102 @@ const printOrder = async (event, { html, order, destination, paperWidth }) => {
     if (networkPrinter) {
         if (!networkPrinter.host) throw new Error(`No ${destination} printer IP configured.`);
         const savedSettings = readPrinterSettings();
-        const templateId = savedSettings.selectedBillTemplateIds?.[destination] || savedSettings.selectedBillTemplateId;
+        const templateId = savedSettings.selectedBillTemplateIds?.[layoutDestination] || savedSettings.selectedBillTemplateId;
         return sendToNetworkPrinter(networkPrinter, order, destination, savedSettings.billTemplates.find((template) => template.id === templateId));
     }
 
     let deviceName = typeof printer === "string" ? printer.trim() : "";
-    if (!deviceName && event?.sender?.getPrintersAsync) {
-        try {
-            const printers = await event.sender.getPrintersAsync();
-            deviceName = printers?.[0]?.name || printers?.[0]?.displayName || "";
-        } catch {
-            deviceName = "";
-        }
-    }
-
     if (!deviceName) {
-        throw new Error(`No ${destination} printer is available. Connect a printer or configure one in Printer Settings.`);
+        throw new Error(`No ${destination} printer is available. Connect a printer or choose one in Printer Settings.`);
     }
 
-    const printWindow = new BrowserWindow({ show: false, width: 400, height: 100 });
-    await printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
-    const pageHeightPx = await printWindow.webContents.executeJavaScript(
-        "Math.max(document.documentElement.scrollHeight, document.body.scrollHeight)",
-    );
-    const pageWidthMicrons = (Number(paperWidth) === 58 ? 58 : 80) * 1000;
-    const pageHeightMicrons = Math.min(200000, Math.max(30000, Math.ceil((pageHeightPx * 25400) / 96) + 2000));
-    return new Promise((resolve, reject) => {
+    const widthMm = Number(paperWidth) === 58 ? 58 : 80;
+    const printWindow = new BrowserWindow({
+        show: false,
+        frame: false,
+        useContentSize: true,
+        width: Math.round((widthMm / 25.4) * 96),
+        height: 3000,
+    });
+    try {
+        await printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+        const pageHeightPx = await printWindow.webContents.executeJavaScript(`(async () => {
+            if (document.fonts?.ready) await document.fonts.ready;
+            await Promise.all([...document.images].map((image) => image.decode().catch(() => undefined)));
+            await new Promise((resolve) => setTimeout(resolve, 400));
+            const body = document.body;
+            const documentElement = document.documentElement;
+            if (!body || (!body.innerText.trim() && ![...document.images].some((image) => image.naturalWidth > 0))) {
+                throw new Error("This bill has no printable text or logo.");
+            }
+            const documentScrollHeight = documentElement.scrollHeight > window.innerHeight
+                ? documentElement.scrollHeight
+                : 0;
+            return Math.ceil(Math.max(
+                body.getBoundingClientRect().height,
+                body.scrollHeight,
+                documentScrollHeight,
+            ));
+        })()`);
+        if (!Number.isFinite(pageHeightPx) || pageHeightPx <= 0) {
+            throw new Error("Could not measure the bill. It was not printed.");
+        }
+        const pageWidthMicrons = widthMm * 1000;
+        const pageHeightMicrons = Math.max(30000, Math.ceil((pageHeightPx * 25400) / 96) + 2000);
+        console.info(`Printing ${destination} bill to "${deviceName}": measured ${pageHeightPx}px; page ${pageWidthMicrons}x${pageHeightMicrons} microns.`);
         const printOptions = {
             silent: true,
             deviceName,
             pageSize: { width: pageWidthMicrons, height: pageHeightMicrons },
             margins: { marginType: "none" },
         };
-
-        printWindow.webContents.print(printOptions, (success, failureReason) => {
-            printWindow.close();
-            if (!success) {
-                reject(new Error(failureReason || `Could not print to the default ${destination} printer.`));
-                return;
-            }
-            resolve({ printer: deviceName });
+        return await new Promise((resolve, reject) => {
+            printWindow.webContents.print(printOptions, (success, failureReason) => {
+                if (!success) {
+                    reject(new Error(failureReason || `Could not print to "${deviceName}". Check the printer and its paper-size settings.`));
+                    return;
+                }
+                resolve({ printer: deviceName });
+            });
         });
-    });
+    } finally {
+        if (!printWindow.isDestroyed()) printWindow.close();
+    }
 };
 
 app.whenReady().then(() => {
     app.setName("Tyep");
+    autoUpdater.autoInstallOnAppQuit = false;
+    autoUpdater.autoDownload = false;
+    autoUpdater.on("checking-for-update", () => {
+        lastUpdateCheckAt = new Date().toISOString();
+        sendUpdateStatus("checking");
+    });
+    autoUpdater.on("update-available", (info) => {
+        updateReady = false;
+        updateAvailableVersion = info?.version || "";
+        updateReleaseNotes = typeof info?.releaseNotes === "string" ? info.releaseNotes : "";
+        sendUpdateStatus("available", { version: updateAvailableVersion, releaseNotes: updateReleaseNotes });
+    });
+    autoUpdater.on("update-not-available", (info) => {
+        updateReady = false;
+        updateAvailableVersion = "";
+        sendUpdateStatus("up-to-date", { version: info?.version || app.getVersion() });
+    });
+    autoUpdater.on("download-progress", (progress) => {
+        sendUpdateStatus("downloading", { percent: Number(progress?.percent || 0) });
+    });
+    autoUpdater.on("error", (error) => {
+        logUpdaterError(error);
+        sendUpdateStatus("error", { reason: error?.message || "Update check failed." });
+    });
+    autoUpdater.on("update-downloaded", (info) => {
+        updateReady = true;
+        updateAvailableVersion = info?.version || updateAvailableVersion;
+        console.info(`Tyep update ${info.version} is ready to install.`);
+        sendUpdateStatus("downloaded", { version: updateAvailableVersion });
+        if (posWindow && !posWindow.isDestroyed()) posWindow.webContents.send("tyep:update-ready");
+    });
     if (process.platform === "darwin" && app.dock) {
         const iconPath = path.join(app.getAppPath(), "build", "app-icon.png");
         app.dock.setIcon(nativeImage.createFromPath(iconPath));
@@ -1209,6 +1313,67 @@ app.whenReady().then(() => {
         authenticatedUsers.set(event.sender.id, { username: account.username, role: account.role });
         event.sender.once("destroyed", () => authenticatedUsers.delete(event.sender.id));
         return { name: account.name, username: account.username, role: account.role };
+    });
+    ipcMain.handle("tyep:get-account-setup-status", () => getAccountSetupStatus());
+    ipcMain.handle("tyep:create-initial-admin", createInitialAdmin);
+    ipcMain.handle("tyep:get-app-version", () => app.getVersion());
+    ipcMain.handle("tyep:get-app-info", () => ({
+        appName: app.name || "Tyep",
+        appVersion: app.getVersion(),
+        electronVersion: process.versions.electron,
+        chromeVersion: process.versions.chrome,
+        nodeVersion: process.versions.node,
+        platform: process.platform,
+        arch: process.arch,
+        buildDate: null,
+        commit: process.env.TYEP_BUILD_COMMIT || null,
+        syncMode: readSyncSettings().enabled ? readSyncSettings().mode : "standalone",
+        userDataPath: app.getPath("userData"),
+        databaseSchemaVersion: 1,
+        packaged: app.isPackaged,
+    }));
+    ipcMain.handle("tyep:get-update-state", () => ({
+        ready: updateReady,
+        status: updateStatus,
+        version: updateAvailableVersion,
+        releaseNotes: updateReleaseNotes,
+        lastCheckedAt: lastUpdateCheckAt,
+    }));
+    ipcMain.handle("tyep:check-for-updates", async () => {
+        if (!app.isPackaged || process.platform !== "win32") {
+            return { supported: false, status: "unpackaged" };
+        }
+        try {
+            await autoUpdater.checkForUpdates();
+            return { supported: true, status: updateStatus };
+        } catch (error) {
+            logUpdaterError(error);
+            sendUpdateStatus("error", { reason: error?.message || "Update check failed." });
+            throw error;
+        }
+    });
+    ipcMain.handle("tyep:download-update", async () => {
+        if (!app.isPackaged || process.platform !== "win32") {
+            throw new Error("Updates only work in the installed Windows app.");
+        }
+        try {
+            await autoUpdater.downloadUpdate();
+            return { started: true };
+        } catch (error) {
+            logUpdaterError(error);
+            sendUpdateStatus("error", { reason: error?.message || "Update download failed." });
+            throw error;
+        }
+    });
+    ipcMain.handle("tyep:install-update", () => {
+        if (!updateReady) throw new Error("No downloaded update is waiting to install.");
+        try {
+            autoUpdater.quitAndInstall(false, true);
+            updateReady = false;
+        } catch (error) {
+            logUpdaterError(error);
+            throw error;
+        }
     });
     ipcMain.handle("tyep:sign-out", (event) => authenticatedUsers.delete(event.sender.id));
     ipcMain.handle("tyep:get-users", (event) => {
@@ -1289,11 +1454,9 @@ app.whenReady().then(() => {
             return [];
         }
     });
-    ipcMain.handle("tyep:get-printer-settings", async (event) => {
+    ipcMain.handle("tyep:get-printer-settings", () => {
         const saved = readPrinterSettings();
-        const kitchen = saved.kitchen || await resolvePrinterSetting(event, "kitchen");
-        const cashier = saved.cashier || await resolvePrinterSetting(event, "cashier");
-        return { kitchen, cashier, receiptOptions: saved.receiptOptions, billTemplates: saved.billTemplates, selectedBillTemplateId: saved.selectedBillTemplateId, selectedBillTemplateIds: saved.selectedBillTemplateIds, printCashierToKitchen: saved.printCashierToKitchen };
+        return { kitchen: saved.kitchen, cashier: saved.cashier, receiptOptions: saved.receiptOptions, billTemplates: saved.billTemplates, selectedBillTemplateId: saved.selectedBillTemplateId, selectedBillTemplateIds: saved.selectedBillTemplateIds, printCashierToKitchen: saved.printCashierToKitchen };
     });
     ipcMain.handle("tyep:set-printer-settings", (event, settings) => {
         const saved = writePrinterSettings({
@@ -1501,6 +1664,11 @@ app.whenReady().then(() => {
     const savedSyncSettings = readSyncSettings();
     if (savedSyncSettings.enabled && savedSyncSettings.mode === "host") startSyncServer();
     createWindow();
+    if (app.isPackaged && process.platform === "win32") {
+        setTimeout(() => {
+            autoUpdater.checkForUpdates().catch(logUpdaterError);
+        }, 10000);
+    }
     app.on("activate", () => {
         if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });

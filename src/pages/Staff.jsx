@@ -191,10 +191,17 @@ const Staff = () => {
 
     const deleteStaff = async () => {
         if (!isAdmin || !selectedStaff) return;
-        if (selectedStaff.memberType === "pos-user"
-            && [import.meta.env.VITE_ADMIN_USERNAME, import.meta.env.VITE_CASHIER_USERNAME].includes(selectedStaff.username)) {
-            setMessage("Configured POS accounts cannot be deleted here.");
-            return;
+        if (selectedStaff.memberType === "pos-user" && selectedStaff.role === "Admin") {
+            try {
+                const admins = (await getManageableUsers()).filter((user) => user.role === "Admin");
+                if (admins.length <= 1) {
+                    setMessage("Keep at least one Admin account so you can manage Tyep POS.");
+                    return;
+                }
+            } catch (error) {
+                setMessage(`Could not check Admin accounts: ${error.message}`);
+                return;
+            }
         }
         if (!window.confirm(`Delete ${selectedStaff.name}'s ${selectedStaff.memberType === "pos-user" ? "POS account" : "staff profile"}?`)) return;
         setIsSaving(true);
