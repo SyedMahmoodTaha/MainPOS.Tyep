@@ -632,7 +632,7 @@ const createEscPosReceipt = (order, destination, template) => {
         output.push("\x1d\x56\x00");
         return serializeOutput();
     }
-    if (template?.layout === "lassi-shop" && destination !== "kitchen") {
+    if (template?.layout === "lassi-shop") {
         const items = Array.isArray(order.cart) ? order.cart : [];
         const customerName = order.orderDetails?.customerName || order.customerName || "Walk-in";
         const phone = String(order.orderDetails?.phone || order.phone || "").replace(/\D/g, "");
@@ -844,6 +844,17 @@ let syncClientDetails = new Map();
 let pendingSyncClients = new Map();
 let posWindow = null;
 let updateReady = false;
+let updateStatus = "idle";
+let updateAvailableVersion = "";
+let updateReleaseNotes = "";
+let lastUpdateCheckAt = null;
+
+const sendUpdateStatus = (status, extra = {}) => {
+    updateStatus = status;
+    if (posWindow && !posWindow.isDestroyed()) {
+        posWindow.webContents.send("tyep:update-status", { status, ...extra });
+    }
+};
 
 const readApprovedSyncClients = () => {
     try {
@@ -1179,7 +1190,8 @@ const createWindow = () => {
 };
 
 const printOrder = async (event, payload = {}) => {
-    const { html, order, destination, paperWidth } = payload;
+    const { html, order, destination, paperWidth, templateDestination } = payload;
+    const layoutDestination = templateDestination || destination;
     if (typeof html !== "string" || !html.trim()) {
         throw new Error("This bill is empty, so it was not printed. Check the bill layout and try again.");
     }
@@ -1191,7 +1203,7 @@ const printOrder = async (event, payload = {}) => {
     if (networkPrinter) {
         if (!networkPrinter.host) throw new Error(`No ${destination} printer IP configured.`);
         const savedSettings = readPrinterSettings();
-        const templateId = savedSettings.selectedBillTemplateIds?.[destination] || savedSettings.selectedBillTemplateId;
+        const templateId = savedSettings.selectedBillTemplateIds?.[layoutDestination] || savedSettings.selectedBillTemplateId;
         return sendToNetworkPrinter(networkPrinter, order, destination, savedSettings.billTemplates.find((template) => template.id === templateId));
     }
 
@@ -1257,10 +1269,34 @@ const printOrder = async (event, payload = {}) => {
 app.whenReady().then(() => {
     app.setName("Tyep");
     autoUpdater.autoInstallOnAppQuit = false;
-    autoUpdater.on("error", logUpdaterError);
+    autoUpdater.autoDownload = false;
+    autoUpdater.on("checking-for-update", () => {
+        lastUpdateCheckAt = new Date().toISOString();
+        sendUpdateStatus("checking");
+    });
+    autoUpdater.on("update-available", (info) => {
+        updateReady = false;
+        updateAvailableVersion = info?.version || "";
+        updateReleaseNotes = typeof info?.releaseNotes === "string" ? info.releaseNotes : "";
+        sendUpdateStatus("available", { version: updateAvailableVersion, releaseNotes: updateReleaseNotes });
+    });
+    autoUpdater.on("update-not-available", (info) => {
+        updateReady = false;
+        updateAvailableVersion = "";
+        sendUpdateStatus("up-to-date", { version: info?.version || app.getVersion() });
+    });
+    autoUpdater.on("download-progress", (progress) => {
+        sendUpdateStatus("downloading", { percent: Number(progress?.percent || 0) });
+    });
+    autoUpdater.on("error", (error) => {
+        logUpdaterError(error);
+        sendUpdateStatus("error", { reason: error?.message || "Update check failed." });
+    });
     autoUpdater.on("update-downloaded", (info) => {
         updateReady = true;
+        updateAvailableVersion = info?.version || updateAvailableVersion;
         console.info(`Tyep update ${info.version} is ready to install.`);
+        sendUpdateStatus("downloaded", { version: updateAvailableVersion });
         if (posWindow && !posWindow.isDestroyed()) posWindow.webContents.send("tyep:update-ready");
     });
     if (process.platform === "darwin" && app.dock) {
@@ -1281,7 +1317,54 @@ app.whenReady().then(() => {
     ipcMain.handle("tyep:get-account-setup-status", () => getAccountSetupStatus());
     ipcMain.handle("tyep:create-initial-admin", createInitialAdmin);
     ipcMain.handle("tyep:get-app-version", () => app.getVersion());
-    ipcMain.handle("tyep:get-update-state", () => ({ ready: updateReady }));
+    ipcMain.handle("tyep:get-app-info", () => ({
+        appName: app.name || "Tyep",
+        appVersion: app.getVersion(),
+        electronVersion: process.versions.electron,
+        chromeVersion: process.versions.chrome,
+        nodeVersion: process.versions.node,
+        platform: process.platform,
+        arch: process.arch,
+        buildDate: null,
+        commit: process.env.TYEP_BUILD_COMMIT || null,
+        syncMode: readSyncSettings().enabled ? readSyncSettings().mode : "standalone",
+        userDataPath: app.getPath("userData"),
+        databaseSchemaVersion: 1,
+        packaged: app.isPackaged,
+    }));
+    ipcMain.handle("tyep:get-update-state", () => ({
+        ready: updateReady,
+        status: updateStatus,
+        version: updateAvailableVersion,
+        releaseNotes: updateReleaseNotes,
+        lastCheckedAt: lastUpdateCheckAt,
+    }));
+    ipcMain.handle("tyep:check-for-updates", async () => {
+        if (!app.isPackaged || process.platform !== "win32") {
+            return { supported: false, status: "unpackaged" };
+        }
+        try {
+            await autoUpdater.checkForUpdates();
+            return { supported: true, status: updateStatus };
+        } catch (error) {
+            logUpdaterError(error);
+            sendUpdateStatus("error", { reason: error?.message || "Update check failed." });
+            throw error;
+        }
+    });
+    ipcMain.handle("tyep:download-update", async () => {
+        if (!app.isPackaged || process.platform !== "win32") {
+            throw new Error("Updates only work in the installed Windows app.");
+        }
+        try {
+            await autoUpdater.downloadUpdate();
+            return { started: true };
+        } catch (error) {
+            logUpdaterError(error);
+            sendUpdateStatus("error", { reason: error?.message || "Update download failed." });
+            throw error;
+        }
+    });
     ipcMain.handle("tyep:install-update", () => {
         if (!updateReady) throw new Error("No downloaded update is waiting to install.");
         try {
