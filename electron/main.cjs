@@ -464,15 +464,16 @@ const resolvePrinterSetting = async (event, destination) => {
     if (configured && (typeof configured === "string" ? configured.trim() : configured.host)) {
         return configured;
     }
-    if (!event?.sender?.getPrintersAsync) return configured;
-    try {
-        const printers = await event.sender.getPrintersAsync();
-        if (!printers?.length) return configured;
-        const fallbackPrinter = printers[0]?.name || printers[0]?.displayName || "";
-        return fallbackPrinter || configured;
-    } catch {
-        return configured;
+    if (!event?.sender?.getPrintersAsync) {
+        throw new Error(`No ${destination} printer is selected, and Windows could not find a default printer. Choose one in Printer Settings.`);
     }
+    const printers = await event.sender.getPrintersAsync();
+    const defaultPrinter = printers.find((candidate) => candidate.isDefault);
+    const defaultPrinterName = defaultPrinter?.name || defaultPrinter?.displayName || "";
+    if (!defaultPrinterName) {
+        throw new Error(`No ${destination} printer is selected, and Windows has no default printer. Choose one in Printer Settings.`);
+    }
+    return defaultPrinterName;
 };
 
 const writePrinterSettings = (settings) => {
@@ -1140,7 +1141,11 @@ const createWindow = () => {
     return window;
 };
 
-const printOrder = async (event, { html, order, destination, paperWidth }) => {
+const printOrder = async (event, payload = {}) => {
+    const { html, order, destination, paperWidth } = payload;
+    if (typeof html !== "string" || !html.trim()) {
+        throw new Error("This bill is empty, so it was not printed. Check the bill layout and try again.");
+    }
     const printer = await resolvePrinterSetting(event, destination);
     const networkPrinter = typeof printer === "object" && printer && printer.host
         ? { host: printer.host, port: Number(printer.port) || 9100 }
@@ -1154,43 +1159,62 @@ const printOrder = async (event, { html, order, destination, paperWidth }) => {
     }
 
     let deviceName = typeof printer === "string" ? printer.trim() : "";
-    if (!deviceName && event?.sender?.getPrintersAsync) {
-        try {
-            const printers = await event.sender.getPrintersAsync();
-            deviceName = printers?.[0]?.name || printers?.[0]?.displayName || "";
-        } catch {
-            deviceName = "";
-        }
-    }
-
     if (!deviceName) {
-        throw new Error(`No ${destination} printer is available. Connect a printer or configure one in Printer Settings.`);
+        throw new Error(`No ${destination} printer is available. Connect a printer or choose one in Printer Settings.`);
     }
 
-    const printWindow = new BrowserWindow({ show: false, width: 400, height: 100 });
-    await printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
-    const pageHeightPx = await printWindow.webContents.executeJavaScript(
-        "Math.max(document.documentElement.scrollHeight, document.body.scrollHeight)",
-    );
-    const pageWidthMicrons = (Number(paperWidth) === 58 ? 58 : 80) * 1000;
-    const pageHeightMicrons = Math.min(200000, Math.max(30000, Math.ceil((pageHeightPx * 25400) / 96) + 2000));
-    return new Promise((resolve, reject) => {
+    const widthMm = Number(paperWidth) === 58 ? 58 : 80;
+    const printWindow = new BrowserWindow({
+        show: false,
+        frame: false,
+        useContentSize: true,
+        width: Math.round((widthMm / 25.4) * 96),
+        height: 3000,
+    });
+    try {
+        await printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+        const pageHeightPx = await printWindow.webContents.executeJavaScript(`(async () => {
+            if (document.fonts?.ready) await document.fonts.ready;
+            await Promise.all([...document.images].map((image) => image.decode().catch(() => undefined)));
+            await new Promise((resolve) => setTimeout(resolve, 400));
+            const body = document.body;
+            const documentElement = document.documentElement;
+            if (!body || (!body.innerText.trim() && ![...document.images].some((image) => image.naturalWidth > 0))) {
+                throw new Error("This bill has no printable text or logo.");
+            }
+            const documentScrollHeight = documentElement.scrollHeight > window.innerHeight
+                ? documentElement.scrollHeight
+                : 0;
+            return Math.ceil(Math.max(
+                body.getBoundingClientRect().height,
+                body.scrollHeight,
+                documentScrollHeight,
+            ));
+        })()`);
+        if (!Number.isFinite(pageHeightPx) || pageHeightPx <= 0) {
+            throw new Error("Could not measure the bill. It was not printed.");
+        }
+        const pageWidthMicrons = widthMm * 1000;
+        const pageHeightMicrons = Math.max(30000, Math.ceil((pageHeightPx * 25400) / 96) + 2000);
+        console.info(`Printing ${destination} bill to "${deviceName}": measured ${pageHeightPx}px; page ${pageWidthMicrons}x${pageHeightMicrons} microns.`);
         const printOptions = {
             silent: true,
             deviceName,
             pageSize: { width: pageWidthMicrons, height: pageHeightMicrons },
             margins: { marginType: "none" },
         };
-
-        printWindow.webContents.print(printOptions, (success, failureReason) => {
-            printWindow.close();
-            if (!success) {
-                reject(new Error(failureReason || `Could not print to the default ${destination} printer.`));
-                return;
-            }
-            resolve({ printer: deviceName });
+        return await new Promise((resolve, reject) => {
+            printWindow.webContents.print(printOptions, (success, failureReason) => {
+                if (!success) {
+                    reject(new Error(failureReason || `Could not print to "${deviceName}". Check the printer and its paper-size settings.`));
+                    return;
+                }
+                resolve({ printer: deviceName });
+            });
         });
-    });
+    } finally {
+        if (!printWindow.isDestroyed()) printWindow.close();
+    }
 };
 
 app.whenReady().then(() => {
@@ -1289,11 +1313,9 @@ app.whenReady().then(() => {
             return [];
         }
     });
-    ipcMain.handle("tyep:get-printer-settings", async (event) => {
+    ipcMain.handle("tyep:get-printer-settings", () => {
         const saved = readPrinterSettings();
-        const kitchen = saved.kitchen || await resolvePrinterSetting(event, "kitchen");
-        const cashier = saved.cashier || await resolvePrinterSetting(event, "cashier");
-        return { kitchen, cashier, receiptOptions: saved.receiptOptions, billTemplates: saved.billTemplates, selectedBillTemplateId: saved.selectedBillTemplateId, selectedBillTemplateIds: saved.selectedBillTemplateIds, printCashierToKitchen: saved.printCashierToKitchen };
+        return { kitchen: saved.kitchen, cashier: saved.cashier, receiptOptions: saved.receiptOptions, billTemplates: saved.billTemplates, selectedBillTemplateId: saved.selectedBillTemplateId, selectedBillTemplateIds: saved.selectedBillTemplateIds, printCashierToKitchen: saved.printCashierToKitchen };
     });
     ipcMain.handle("tyep:set-printer-settings", (event, settings) => {
         const saved = writePrinterSettings({
