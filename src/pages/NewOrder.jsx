@@ -133,6 +133,10 @@ const NewOrder = () => {
     const [prepaidCash, setPrepaidCash] = useState("");
     const [prepaidOnline, setPrepaidOnline] = useState("");
     const [paymentError, setPaymentError] = useState("");
+    const [actionMessage, setActionMessage] = useState("");
+    const [printError, setPrintError] = useState("");
+    const [retryAction, setRetryAction] = useState(null);
+    const [actionInProgress, setActionInProgress] = useState(false);
     const [menuSearch, setMenuSearch] = useState("");
     const [heldOrders, setHeldOrders] = useState(() => {
         try {
@@ -588,7 +592,8 @@ const NewOrder = () => {
         });
     };
 
-    const completeOrder = (status, destination = null, templateDestination = destination) => {
+    const completeOrder = async (status, destination = null, templateDestination = destination) => {
+        if (actionInProgress) return;
         if (cart.length === 0 && !existingOrderRef.current) return;
         if (!orderType) {
             setOrderTypeError("Choose Table, Parcel / Takeaway, or Delivery before saving or sending a KOT.");
@@ -636,55 +641,106 @@ const NewOrder = () => {
             createdAt: existingOrderRef.current?.createdAt || new Date().toISOString(),
         };
 
-        if (existingOrderRef.current) {
-            updateOrder(order.id, order);
-            const itemsToPrint = changedItems();
-            const itemsRemoved = removedItems();
+        setActionMessage("");
+        setPrintError("");
+        setRetryAction(null);
+        setActionInProgress(true);
+        let retryPrinter = null;
+
+        try {
+            if (existingOrderRef.current) {
+                updateOrder(order.id, order);
+            } else {
+                appendOrder(order);
+            }
+
+            if (!destination) {
+                setActionMessage("Saved");
+                if (activeHeldOrderId) {
+                    setHeldOrders((currentOrders) => currentOrders.filter((heldOrder) => heldOrder.id !== activeHeldOrderId));
+                }
+                resetOrder();
+                return;
+            }
+
             const printOptions = templateDestination && templateDestination !== destination
                 ? { templateDestination }
                 : undefined;
-            const fullDeliveryBillToKitchen = orderType === "Delivery"
-                && destination === "kitchen"
-                && templateDestination === "cashier";
-            if (fullDeliveryBillToKitchen) {
-                void printOrder(order, destination, printOptions);
-            } else if (destination === "kitchen" && itemsRemoved.length > 0) {
-                const removalSlip = {
-                    ...order,
-                    cart: itemsRemoved,
-                    kotAction: "cancel-items",
-                };
-                void (async () => {
-                    await printOrder(removalSlip, "kitchen");
-                    if (itemsToPrint.length > 0) {
-                        const changedSubtotal = itemsToPrint.reduce((sum, item) => sum + item.price * item.quantity, 0);
-                        const printed = await printOrder({ ...order, cart: itemsToPrint, subtotal: changedSubtotal, total: changedSubtotal }, destination, printOptions);
-                        if (printed && orderType === "Table") recordKotPrint(order, itemsToPrint);
-                    }
-                })();
-            } else if (destination && itemsToPrint.length > 0) {
-                const changedSubtotal = itemsToPrint.reduce((sum, item) => sum + item.price * item.quantity, 0);
-                void printOrder({ ...order, cart: itemsToPrint, subtotal: changedSubtotal, total: changedSubtotal }, destination, printOptions)
-                    .then((printed) => {
-                        if (printed && destination === "kitchen" && orderType === "Table") recordKotPrint(order, itemsToPrint);
-                    });
-            }
-        } else {
-            appendOrder(order);
-            if (destination) {
-                const printOptions = templateDestination && templateDestination !== destination
-                    ? { templateDestination }
-                    : undefined;
-                void printOrder(order, destination, printOptions).then((printed) => {
-                    if (printed && destination === "kitchen" && orderType === "Table") recordKotPrint(order, order.cart);
-                });
-            }
-        }
+            let printed = false;
 
-        if (activeHeldOrderId) {
-            setHeldOrders((currentOrders) => currentOrders.filter((heldOrder) => heldOrder.id !== activeHeldOrderId));
+            if (status === "saved") {
+                retryPrinter = () => printOrder(order, destination, printOptions);
+                printed = await retryPrinter();
+                if (!printed) throw new Error("The printer did not accept the bill.");
+                setActionMessage("Bill printed");
+            } else if (!existingOrderRef.current) {
+                retryPrinter = () => printOrder(order, destination, printOptions);
+                printed = await retryPrinter();
+                if (!printed) throw new Error("The kitchen printer did not accept the KOT.");
+                if (orderType === "Table") recordKotPrint(order, order.cart);
+                setActionMessage(`KOT sent (${order.cart.length} new items)`);
+            } else {
+                const itemsToPrint = changedItems();
+                const itemsRemoved = removedItems();
+
+                if (itemsRemoved.length > 0) {
+                    const removalSlip = { ...order, cart: itemsRemoved, kotAction: "cancel-items" };
+                    retryPrinter = () => printOrder(removalSlip, "kitchen");
+                    printed = await retryPrinter();
+                    if (!printed) throw new Error("The cancelled-items ticket could not be printed.");
+                }
+
+                if (itemsToPrint.length > 0) {
+                    retryPrinter = () => printOrder({ ...order, cart: itemsToPrint }, "kitchen", printOptions);
+                    printed = await retryPrinter();
+                    if (!printed) throw new Error("The new kitchen items could not be printed.");
+                    if (orderType === "Table") recordKotPrint(order, itemsToPrint);
+                    setActionMessage(`KOT sent (${itemsToPrint.length} new items)`);
+                } else if (itemsRemoved.length > 0) {
+                    setActionMessage("Cancelled items sent to kitchen");
+                } else {
+                    setActionMessage("No new items to send to the kitchen");
+                    resetOrder();
+                    return;
+                }
+            }
+
+            if (activeHeldOrderId) {
+                setHeldOrders((currentOrders) => currentOrders.filter((heldOrder) => heldOrder.id !== activeHeldOrderId));
+            }
+            resetOrder();
+        } catch (error) {
+            const message = error?.message || "Printing failed.";
+            setPrintError(`${message} The order is saved.`);
+            setRetryAction(() => async () => {
+                if (!retryPrinter) return;
+                setActionInProgress(true);
+                setPrintError("");
+                try {
+                    const printed = await retryPrinter();
+                    if (!printed) {
+                        setPrintError("Printing failed again. The order is saved.");
+                        return;
+                    }
+                    if (status === "saved") setActionMessage("Bill printed");
+                    else if (!existingOrderRef.current) {
+                        if (orderType === "Table") recordKotPrint(order, order.cart);
+                        setActionMessage(`KOT sent (${order.cart.length} new items)`);
+                    } else if (destination === "kitchen") {
+                        const itemsToPrint = changedItems();
+                        if (itemsToPrint.length > 0 && orderType === "Table") recordKotPrint(order, itemsToPrint);
+                        setActionMessage(itemsToPrint.length > 0 ? `KOT sent (${itemsToPrint.length} new items)` : "Cancelled items sent to kitchen");
+                    }
+                    resetOrder();
+                } catch (retryError) {
+                    setPrintError(`${retryError?.message || "Printing failed."} The order is saved.`);
+                } finally {
+                    setActionInProgress(false);
+                }
+            });
+        } finally {
+            setActionInProgress(false);
         }
-        resetOrder();
     };
 
     const openItemNote = (item) => {
@@ -1154,15 +1210,23 @@ const NewOrder = () => {
                                     </div>
                                 )}
                                 <div className="grid grid-cols-6 gap-1">
-                                    <button type="button" onClick={() => completeOrder("saved")} disabled={!orderType || (cart.length === 0 && !isEditingExistingOrder)} className="col-span-2 rounded-[10px] bg-[#d3d3d3] px-1 py-1 text-xs font-semibold text-[#1a1a1a] transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-40">Save</button>
-                                    <button type="button" onClick={() => completeOrder("saved", orderType === "Delivery" ? deliveryPrintDestination : "cashier", "cashier")} disabled={!canPrint || (cart.length === 0 && !isEditingExistingOrder)} className="col-span-2 rounded-[10px] bg-[#d3d3d3] px-1 py-1 text-xs font-semibold text-[#1a1a1a] transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-40">Save &amp; Print</button>
-                                    <button type="button" onClick={() => completeOrder("kot")} disabled={!orderType || (cart.length === 0 && !isEditingExistingOrder)} className="col-span-2 rounded-[10px] bg-[#3a3a3a] px-1 py-1 text-xs font-semibold text-[#f5f5f5] transition-colors hover:bg-[#d3d3d3] hover:text-[#1a1a1a] disabled:cursor-not-allowed disabled:opacity-40">KOT</button>
-                                    <button type="button" onClick={() => completeOrder("kot", "kitchen")} disabled={!canPrint || (cart.length === 0 && !isEditingExistingOrder)} className="col-span-3 rounded-[10px] bg-[#3a3a3a] px-1 py-1 text-xs font-semibold text-[#f5f5f5] transition-colors hover:bg-[#d3d3d3] hover:text-[#1a1a1a] disabled:cursor-not-allowed disabled:opacity-40">KOT &amp; Print</button>
-                                    <button type="button" onClick={holdCurrentOrder} disabled={cart.length === 0} className="col-span-3 flex items-center justify-center gap-1 rounded-[10px] border border-[#555555] px-1 py-1 text-xs font-semibold text-[#d3d3d3] transition-colors hover:bg-[#3a3a3a] disabled:cursor-not-allowed disabled:opacity-40">
+                                    <button type="button" onClick={() => void completeOrder("saved")} disabled={actionInProgress || !orderType || (cart.length === 0 && !isEditingExistingOrder)} className="col-span-2 rounded-[10px] bg-[#d3d3d3] px-1 py-1 text-xs font-semibold text-[#1a1a1a] transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-40">Save</button>
+                                    <button type="button" onClick={() => void completeOrder("saved", orderType === "Delivery" ? deliveryPrintDestination : "cashier", "cashier")} disabled={actionInProgress || !canPrint || (cart.length === 0 && !isEditingExistingOrder)} className="col-span-2 rounded-[10px] bg-[#d3d3d3] px-1 py-1 text-xs font-semibold text-[#1a1a1a] transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-40">Save &amp; Print Bill</button>
+                                    <button type="button" onClick={() => void completeOrder("kot")} disabled={actionInProgress || !orderType || (cart.length === 0 && !isEditingExistingOrder)} className="col-span-2 rounded-[10px] bg-[#3a3a3a] px-1 py-1 text-xs font-semibold text-[#f5f5f5] transition-colors hover:bg-[#d3d3d3] hover:text-[#1a1a1a] disabled:cursor-not-allowed disabled:opacity-40">KOT</button>
+                                    <button type="button" onClick={() => void completeOrder("kot", "kitchen")} disabled={actionInProgress || !canPrint || (cart.length === 0 && !isEditingExistingOrder)} className="col-span-3 rounded-[10px] bg-[#3a3a3a] px-1 py-1 text-xs font-semibold text-[#f5f5f5] transition-colors hover:bg-[#d3d3d3] hover:text-[#1a1a1a] disabled:cursor-not-allowed disabled:opacity-40">KOT &amp; Print Kitchen Ticket</button>
+                                    <button type="button" onClick={holdCurrentOrder} disabled={actionInProgress || cart.length === 0} className="col-span-3 flex items-center justify-center gap-1 rounded-[10px] border border-[#555555] px-1 py-1 text-xs font-semibold text-[#d3d3d3] transition-colors hover:bg-[#3a3a3a] disabled:cursor-not-allowed disabled:opacity-40">
                                         <FaClockRotateLeft className="size-3" />
                                         Hold order
                                     </button>
                                 </div>
+                                {(actionMessage || printError) && (
+                                    <div className={`mt-2 rounded-[10px] px-3 py-2 text-sm ${printError ? "border border-[#b85c5c] bg-[#3a2626] text-[#ffd6d6]" : "bg-[#263a2c] text-[#cdebd5]"}`} role={printError ? "alert" : "status"}>
+                                        <p>{printError || actionMessage}</p>
+                                        {printError && retryAction && (
+                                            <button type="button" onClick={() => void retryAction()} disabled={actionInProgress} className="mt-2 rounded-[8px] bg-[#d3d3d3] px-3 py-1.5 text-xs font-semibold text-[#1a1a1a] disabled:opacity-50">Retry</button>
+                                        )}
+                                    </div>
+                                )}
                             </div>
                         </aside>
                     </div>
