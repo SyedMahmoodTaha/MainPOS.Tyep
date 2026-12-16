@@ -7,7 +7,15 @@ contextBridge.exposeInMainWorld("tyepDesktop", {
     signOut: () => ipcRenderer.invoke("tyep:sign-out"),
     getAppVersion: () => ipcRenderer.invoke("tyep:get-app-version"),
     getUpdateState: () => ipcRenderer.invoke("tyep:get-update-state"),
+    getAppInfo: () => ipcRenderer.invoke("tyep:get-app-info"),
+    checkForUpdates: () => ipcRenderer.invoke("tyep:check-for-updates"),
+    downloadUpdate: () => ipcRenderer.invoke("tyep:download-update"),
     installUpdate: () => ipcRenderer.invoke("tyep:install-update"),
+    onUpdateStatus: (callback) => {
+        const listener = (_event, status) => callback(status);
+        ipcRenderer.on("tyep:update-status", listener);
+        return () => ipcRenderer.removeListener("tyep:update-status", listener);
+    },
     onUpdateReady: (callback) => {
         const listener = () => callback();
         ipcRenderer.on("tyep:update-ready", listener);
