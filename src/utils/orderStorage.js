@@ -17,6 +17,9 @@ const WEB_SYNC_SETTINGS_KEY = "tyep-sync-settings-v1";
 const defaultReceiptOptions = {
     logo: true,
     businessName: true,
+    tagline: true,
+    fssai: true,
+    gst: true,
     dateTime: true,
     billNumber: true,
     billType: true,
@@ -33,6 +36,8 @@ const defaultReceiptOptions = {
     note: true,
     tableNumber: true,
     footer: true,
+    companyName: true,
+    footerPhone: true,
 };
 
 export const readWebPrinterSettings = () => {
@@ -359,7 +364,7 @@ export const renderReceiptHtml = (order, destination, configuredOptions = {}) =>
         template.gstNumber ? `GST: ${template.gstNumber}` : "",
     ].map((line) => String(line || "").trim()).filter(Boolean);
     const horizontalPaddingMm = Math.min(8, Math.max(0, Number(template.horizontalPaddingMm ?? 3)));
-    if (template.layout === "lassi-shop" && destination !== "kitchen") {
+    if (template.layout === "lassi-shop") {
         const cashierFontFamilies = {
             verdana: "Verdana, Arial, sans-serif",
             monospace: "monospace",
@@ -369,38 +374,63 @@ export const renderReceiptHtml = (order, destination, configuredOptions = {}) =>
         const cashierFontFamily = cashierFontFamilies[template.fontFamily] || cashierFontFamilies.verdana;
         const cashierFontSize = Math.min(24, Math.max(10, Number(template.fontSize) || 14));
         const cashierTotalSize = Math.min(28, Math.max(12, Number(template.totalSize) || 17));
+        const cashierScale = paperWidth === 58 ? 0.8 : 1;
         const cashierColumns = paperWidth === 58
-            ? { item: 34, quantity: 10, price: 24, amount: 32 }
+            ? { item: 40, quantity: 14, price: 21, amount: 25 }
             : { item: 43, quantity: 11, price: 19, amount: 27 };
         const orderItems = Array.isArray(order.cart) ? order.cart : [];
         const totalQuantity = orderItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
         const itemSubtotal = orderItems.reduce((sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 0), 0);
+        const subtotal = Number(order.subtotal ?? itemSubtotal);
         const receiptDateTime = Number.isNaN(createdAt.getTime())
             ? ""
             : `${String(createdAt.getDate()).padStart(2, "0")}/${String(createdAt.getMonth() + 1).padStart(2, "0")}/${String(createdAt.getFullYear()).slice(-2)} ${String(createdAt.getHours()).padStart(2, "0")}:${String(createdAt.getMinutes()).padStart(2, "0")}`;
         const receiptType = order.orderType === "Table"
             ? (options.tableNumber && tableNumber ? `Table: ${tableNumber}` : "Dine In")
-            : order.orderType === "Takeaway"
-                ? "Take Away"
-                : order.orderType || "Walk-in";
-        const showReceiptType = options.billType || (order.orderType === "Table" && options.tableNumber && tableNumber);
+            : order.orderType === "Parcel" || order.orderType === "Takeaway"
+                ? "Parcel/Take Away"
+                : order.orderType || "Delivery";
         const itemRows = orderItems.map((item) => {
             const quantity = Number(item.quantity || 0);
             const price = Number(item.price || 0);
-            return `<tr><td class="item-name">${escapeHtml(item.name || "")}${item.note ? `<small>${escapeHtml(item.note)}</small>` : ""}</td><td class="numeric">${quantity}</td><td class="numeric">${price.toFixed(2)}</td><td class="numeric">${(price * quantity).toFixed(2)}</td></tr>`;
+            return `<tr><td class="item-name">${escapeHtml(item.name || "")}${item.note && options.note ? `<small>${escapeHtml(item.note)}</small>` : ""}</td><td class="numeric">${quantity}</td>${options.itemPrice ? `<td class="numeric">${price.toFixed(2)}</td>` : ""}<td class="numeric">${(price * quantity).toFixed(2)}</td></tr>`;
         }).join("");
         const logoMarkup = options.logo
             ? `<div class="logo"><img src="${escapeHtml(logoSrc)}" alt="Lassi Shop logo"></div>`
             : "";
-        const businessDetailsMarkup = `${template.gstNumber ? `<div class="header-detail">GST: ${escapeHtml(template.gstNumber)}</div>` : ""}${template.fssaiText ? `<div class="header-detail">${escapeHtml(template.fssaiText)}</div>` : ""}`;
-        const customerMarkup = options.customerName || options.phone || options.address
-            ? `<div class="customer-block">${options.customerName ? `<div><span>Name:</span> ${escapeHtml(customerName || "Walk-in")}${options.phone && phone ? ` <span>(M: ${escapeHtml(phone)})</span>` : ""}</div>` : ""}${options.address && address ? `<div><span>Addr:</span> ${escapeHtml(address)}</div>` : ""}</div>`
+        const businessNameMarkup = options.businessName && String(template.businessName || "").trim()
+            ? `<div class="business-name">${escapeHtml(template.businessName.trim())}</div>`
             : "";
-        const dateTypeMarkup = options.dateTime || showReceiptType
-            ? `<div class="meta-row">${options.dateTime ? `<span>Date: ${escapeHtml(receiptDateTime)}</span>` : "<span></span>"}${showReceiptType ? `<strong>${escapeHtml(receiptType)}</strong>` : ""}</div>`
+        const taglineText = String(template.tagline || "").trim();
+        const taglineIsQuoted = (taglineText.startsWith('"') && taglineText.endsWith('"'))
+            || (taglineText.startsWith("“") && taglineText.endsWith("”"));
+        const taglineMarkup = options.tagline && taglineText
+            ? `<div class="tagline">${escapeHtml(taglineIsQuoted ? taglineText : `"${taglineText}"`)}</div>`
             : "";
-        const cashierBillMarkup = options.cashierName || options.billNumber
-            ? `<div class="meta-row">${options.cashierName ? `<span>Cashier: ${escapeHtml(cashierName)}</span>` : "<span></span>"}${options.billNumber ? `<span>Bill No.: ${escapeHtml(order.orderNumber || "-")}</span>` : ""}</div>`
+        const businessDetailsMarkup = [
+            options.fssai && template.fssaiNumber ? `<div class="header-detail">FSSAI: ${escapeHtml(template.fssaiNumber)}</div>` : "",
+            options.gst && template.gstNumber ? `<div class="header-detail">GST: ${escapeHtml(template.gstNumber)}</div>` : "",
+        ].filter(Boolean).join("");
+        const hasCustomerData = (options.customerName && customerName)
+            || (options.phone && phone)
+            || (options.address && address);
+        const nameAndPhone = [
+            options.customerName ? `Name:${customerName ? ` ${escapeHtml(customerName)}` : ""}` : "",
+            options.phone && phone ? `(M: ${escapeHtml(phone)})` : "",
+        ].filter(Boolean).join(" ");
+        const customerMarkup = hasCustomerData
+            ? `<div class="customer-block">${nameAndPhone ? `<div>${nameAndPhone}</div>` : ""}${options.address && address ? `<div>Adr: ${escapeHtml(address)}</div>` : ""}</div>`
+            : "";
+        const metaLeftLines = [
+            options.dateTime && receiptDateTime ? `<div class="meta-date">Date: ${escapeHtml(receiptDateTime)}</div>` : "",
+            options.cashierName && cashierName ? `<div>Cashier: ${escapeHtml(cashierName)}</div>` : "",
+        ].filter(Boolean).join("");
+        const metaRightLines = [
+            options.billType ? `<div class="meta-type">${escapeHtml(receiptType)}</div>` : "",
+            options.billNumber ? `<div>Bill No.: ${escapeHtml(order.orderNumber || "-")}</div>` : "",
+        ].filter(Boolean).join("");
+        const metaMarkup = metaLeftLines || metaRightLines
+            ? `<div class="meta-block"><div>${metaLeftLines}</div><div class="meta-right">${metaRightLines}</div></div>`
             : "";
         const deliveryMarkup = options.deliveryCharges && deliveryCharge > 0
             ? `<div class="total-row"><span>Delivery Charge</span><span>${deliveryCharge.toFixed(2)}</span></div>`
@@ -411,46 +441,56 @@ export const renderReceiptHtml = (order, destination, configuredOptions = {}) =>
         const discountMarkup = options.discount && discount > 0
             ? `<div class="total-row"><span>Discount</span><span>-${discount.toFixed(2)}</span></div>`
             : "";
-        const totalsMarkup = options.subtotal || options.deliveryCharges || options.parcelCharges || options.discount || options.total
-            ? `<div class="totals">${options.subtotal ? `<div class="total-row"><span>Total Qty: ${totalQuantity}</span><span>Sub Total&nbsp; ${itemSubtotal.toFixed(2)}</span></div>` : ""}${deliveryMarkup}${parcelMarkup}${discountMarkup}${options.total ? `<div class="grand-total"><span>Grand Total</span><strong>₹${Number(order.total || 0).toFixed(2)}</strong></div>` : ""}</div>`
+        const totalsMarkup = options.subtotal || deliveryMarkup || parcelMarkup || discountMarkup || options.total
+            ? `<div class="totals">${options.subtotal ? `<div class="subtotal-row"><span>Total Qty: ${totalQuantity}</span><span>Sub Total</span><strong>${subtotal.toFixed(2)}</strong></div>` : ""}${deliveryMarkup}${parcelMarkup}${discountMarkup}${options.total ? `<div class="grand-total"><span>Grand Total</span><strong>₹${Number(order.total || 0).toFixed(2)}</strong></div>` : ""}</div>`
             : "";
         const cashierFooterLines = [
-            template.footerText,
-            template.footerPhone ? `Phone: ${template.footerPhone}` : "",
+            options.footer && template.footerText ? template.footerText : "",
+            options.companyName && template.companyName ? template.companyName : "",
+            options.footerPhone && template.footerPhone ? template.footerPhone : "",
         ].map((line) => String(line || "").trim()).filter(Boolean);
-        const footerMarkup = options.footer
+        const footerMarkup = cashierFooterLines.length > 0
             ? `<footer>${cashierFooterLines.map((line) => `<div>${escapeHtml(line)}</div>`).join("")}</footer>`
+            : "";
+        const priceColumnMarkup = options.itemPrice
+            ? `<col style="width:${cashierColumns.price}%">`
+            : "";
+        const priceHeaderMarkup = options.itemPrice
+            ? `<th class="numeric">Price</th>`
             : "";
 
         return `<!doctype html><html><head><meta charset="utf-8"><title>Cashier Bill ${escapeHtml(order.orderNumber || "")}</title><style>
             @page { size: ${paperWidth}mm auto; margin: 0; }
             * { box-sizing: border-box; }
             html { width: ${paperWidth}mm; max-width: ${paperWidth}mm; margin: 0; padding: 0; }
-            body { width: ${printableWidth}mm; max-width: ${printableWidth}mm; margin: 0 auto; padding: 3mm ${horizontalPaddingMm}mm; color: #000; font: 700 ${cashierFontSize}px/1.2 ${cashierFontFamily}; overflow-wrap: anywhere; }
-            .logo { display: flex; justify-content: center; align-items: center; margin: 0 auto 2mm; }
-            .logo img { display: block; width: auto; max-width: 68%; max-height: 27mm; object-fit: contain; }
-            .header-phone { margin: 0 0 3mm; text-align: center; font-size: 13px; font-weight: 700; }
-            .header-detail { margin: 0 0 2mm; text-align: center; }
-            .customer-block { border-top: 1px solid #777; border-bottom: 1px solid #777; padding: 2mm 1mm; }
+            body { width: ${paperWidth}mm; max-width: ${paperWidth}mm; margin: 0 auto; padding: 2mm ${horizontalPaddingMm}mm; color: #000; background: #fff; font: 400 ${cashierFontSize * cashierScale}px/1.2 ${cashierFontFamily}; overflow-wrap: anywhere; }
+            .logo { display: flex; justify-content: center; align-items: center; margin: 0 auto 1mm; }
+            .logo img { display: block; width: 90%; max-width: 90%; max-height: ${30 * cashierScale}mm; object-fit: contain; }
+            .business-name { margin: 0.5mm 0; text-align: center; font-size: ${(Number(template.businessNameSize) || 19) * cashierScale}px; font-weight: 700; }
+            .tagline { margin: 0 0 1mm; text-align: center; font-weight: 400; }
+            .header-detail { margin: 0.5mm 0; text-align: center; font-size: ${9 * cashierScale}px; font-weight: 400; }
+            .divider { height: 0; margin: 1.2mm 0; border: 0; border-top: 1px solid #000; }
+            .customer-block { padding: 1mm 0; border-bottom: 1px solid #000; }
             .customer-block div { margin: 0.5mm 0; }
-            .customer-block span { font-weight: 400; }
-            .meta-row { display: flex; justify-content: space-between; gap: 2mm; padding: 1mm 0; }
-            .meta-row > * { min-width: 0; }
-            .meta-row strong { text-align: right; }
-            .payment-status { display: flex; justify-content: space-between; gap: 2mm; margin-top: 1mm; border-top: 1px solid #777; padding-top: 1mm; }
-            .items { width: 100%; margin-top: 1mm; border-collapse: collapse; table-layout: fixed; }
-            .items thead { border-top: 1px solid #777; }
-            .items th, .items td { min-width: 0; padding: 1mm 0; text-align: left; vertical-align: top; }
-            .items th { border-bottom: 1px solid #777; white-space: nowrap; }
+            .meta-block { display: grid; grid-template-columns: minmax(0, ${paperWidth === 58 ? "1.3fr" : "1.15fr"}) minmax(0, ${paperWidth === 58 ? "0.7fr" : "0.85fr"}); gap: 1mm; padding: 1mm 0; font-size: ${paperWidth === 58 ? 9 : 11}px; }
+            .meta-date { white-space: nowrap; }
+            .meta-right > div { white-space: normal; }
+            .meta-right { text-align: right; }
+            .meta-type { font-weight: 700; }
+            .items { width: 100%; border-collapse: collapse; table-layout: fixed; }
+            .items th, .items td { min-width: 0; padding: 0.8mm 0; text-align: left; vertical-align: top; }
+            .items th { border-bottom: 1px solid #000; white-space: nowrap; }
             .items .item-name { overflow-wrap: anywhere; }
             .items .numeric { text-align: right; white-space: nowrap; }
-            .items small { display: block; font-size: 9px; font-weight: 400; }
-            .totals { margin-top: 1mm; border-top: 1px solid #777; padding-top: 1mm; }
-            .total-row { display: flex; justify-content: space-between; gap: 2mm; padding: 0.7mm 0; }
-            .grand-total { display: flex; justify-content: space-between; gap: 2mm; border-top: 1px solid #777; margin-top: 1mm; padding: 1.5mm 0; font-size: ${cashierTotalSize}px; }
-            footer { margin-top: 2mm; text-align: center; font-size: 9px; line-height: 1.3; }
+            .items small { display: block; margin-top: 0.5mm; font-size: ${9 * cashierScale}px; font-weight: 400; }
+            .totals { padding-top: 0.3mm; }
+            .subtotal-row { display: grid; grid-template-columns: minmax(0, 1fr) auto ${cashierColumns.amount}%; gap: 1mm; align-items: baseline; padding: 0.7mm 0; }
+            .subtotal-row strong, .total-row span:last-child { text-align: right; }
+            .total-row { display: grid; grid-template-columns: minmax(0, 1fr) ${cashierColumns.amount}%; gap: 1mm; padding: 0.7mm 0; }
+            .grand-total { display: flex; justify-content: space-between; gap: 2mm; border-top: 1px solid #000; border-bottom: 1px solid #000; margin-top: 1mm; padding: 1.5mm 0; font-size: ${cashierTotalSize * cashierScale}px; font-weight: 700; }
+            footer { margin-top: 2mm; text-align: center; font-size: ${9 * cashierScale}px; line-height: 1.3; font-weight: 400; }
             @media print { body { margin: 0 auto; } }
-        </style></head><body>${logoMarkup}${options.businessName ? `<div class="header-phone">${escapeHtml(template.headerPhoneNumber || "9611648843")}</div>${businessDetailsMarkup}` : ""}${customerMarkup}${dateTypeMarkup}${cashierBillMarkup}${options.items ? `<table class="items"><colgroup><col style="width:${cashierColumns.item}%"><col style="width:${cashierColumns.quantity}%"><col style="width:${cashierColumns.price}%"><col style="width:${cashierColumns.amount}%"></colgroup><thead><tr><th>Item</th><th class="numeric">Qty.</th><th class="numeric">Price</th><th class="numeric">Amount</th></tr></thead><tbody>${itemRows}</tbody></table>` : ""}${totalsMarkup}${paymentStatusMarkup}${footerMarkup}</body></html>`;
+        </style></head><body>${logoMarkup}${businessNameMarkup}${taglineMarkup}${businessDetailsMarkup}<hr class="divider">${customerMarkup}${metaMarkup}<hr class="divider">${options.items ? `<table class="items"><colgroup><col style="width:${options.itemPrice ? cashierColumns.item : cashierColumns.item + cashierColumns.price}%"><col style="width:${cashierColumns.quantity}%">${priceColumnMarkup}<col style="width:${cashierColumns.amount}%"></colgroup><thead><tr><th>Item</th><th class="numeric">Qty.</th>${priceHeaderMarkup}<th class="numeric">Amount</th></tr></thead><tbody>${itemRows}</tbody></table>` : ""}<hr class="divider">${totalsMarkup}${footerMarkup}</body></html>`;
     }
     const fieldMarkup = {
         items: `<table><thead><tr><th>${escapeHtml(labels.item)}</th><th>${escapeHtml(labels.quantity)}</th>${options.itemPrice ? `<th>${escapeHtml(labels.itemPrice)}</th>` : ""}</tr></thead><tbody>${items}</tbody></table>`,

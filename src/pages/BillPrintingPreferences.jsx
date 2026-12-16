@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { FaArrowLeft } from "react-icons/fa6";
 import { Link, useLocation } from "react-router-dom";
-import { readWebPrinterSettings, renderReceiptHtml, saveWebPrinterSettings } from "../utils/orderStorage";
+import { printOrder, readWebPrinterSettings, renderReceiptHtml, saveWebPrinterSettings } from "../utils/orderStorage";
 import { BILL_FIELD_DEFINITIONS, createBillTemplate, defaultBillTemplates, normalizeBillTemplates } from "../utils/billTemplates";
 import BillLayoutControls from "./BillLayoutControls";
 import CustomBillLayoutEditor from "./CustomBillLayoutEditor";
@@ -17,9 +17,9 @@ const previewOrder = {
         { id: "preview-3", name: "French Fries (small)", quantity: 1, price: 70 },
         { id: "preview-4", name: "Chicken Loaded", quantity: 1, price: 150 },
     ],
-    charges: { Delivery: 50 },
+    charges: { Parcel: 20 },
     subtotal: 620,
-    total: 670,
+    total: 640,
     orderNote: "paid",
     createdAt: "2026-09-14T21:31:00",
 };
@@ -33,6 +33,7 @@ const BillPrintingPreferences = () => {
     const [draggedField, setDraggedField] = useState(null);
     const [previewOrderType, setPreviewOrderType] = useState("Parcel");
     const [message, setMessage] = useState("");
+    const [testPrintBusy, setTestPrintBusy] = useState(false);
 
     useEffect(() => {
         const loadTemplates = async () => {
@@ -61,7 +62,9 @@ const BillPrintingPreferences = () => {
     const selectedTemplate = settings.billTemplates.find((template) => template.id === selectedTemplateId) || settings.billTemplates[0];
     const previewOrderForType = previewOrderType === "Table"
         ? { ...previewOrder, orderType: "Table", orderDetails: { ...previewOrder.orderDetails, tableNumber: "R1" }, charges: {}, total: previewOrder.subtotal }
-        : { ...previewOrder, orderType: previewOrderType };
+        : previewOrderType === "Delivery"
+            ? { ...previewOrder, orderType: "Delivery", charges: { Delivery: 50 }, total: 650, discount: 20 }
+            : previewOrder;
     const updateSelectedTemplate = (changes) => setSettings((current) => ({ ...current, billTemplates: current.billTemplates.map((template) => template.id === selectedTemplate.id ? { ...template, ...changes } : template) }));
     const updateTemplateField = (field, value) => updateSelectedTemplate({ [field]: value });
     const uploadLogo = (event) => {
@@ -133,9 +136,33 @@ const BillPrintingPreferences = () => {
             }
             void pushSharedDataToHost("printer-settings-sync", { settings: payload });
             setMessage("Bill layout preference saved");
+            return true;
         } catch (error) {
             console.error("Could not save bill layout preference", error);
             setMessage("Could not save bill layout preference");
+            return false;
+        }
+    };
+
+    const printTestBill = async () => {
+        setTestPrintBusy(true);
+        const saved = await saveTemplates();
+        if (!saved) {
+            setTestPrintBusy(false);
+            return;
+        }
+        setMessage("Sending test bill to the selected printer...");
+        try {
+            const printed = await printOrder(previewOrderForType, destination, {
+                includeKitchenCopy: false,
+                templateDestination: destination,
+            });
+            setMessage(printed ? "Test bill sent to the selected printer" : "Test bill could not be printed");
+        } catch (error) {
+            console.error("Could not print the layout test bill", error);
+            setMessage(`Could not print test bill: ${error.message}`);
+        } finally {
+            setTestPrintBusy(false);
         }
     };
 
@@ -164,7 +191,13 @@ const BillPrintingPreferences = () => {
                         </div>}
                     </div>
                     <label className="mt-6 flex items-start gap-3 rounded-[12px] border border-[#444] bg-[#1f1f1f] p-3 text-sm"><input type="checkbox" checked={settings.printCashierToKitchen} onChange={(event) => setSettings((current) => ({ ...current, printCashierToKitchen: event.target.checked }))} className="mt-0.5 size-4" /><span><span className="block font-semibold">Cashier print also prints KOT</span><span className="mt-1 block text-xs text-[#ababab]">Disabled by default. Enable this when one cashier print should send a bill to both printers.</span></span></label>
-                    <div className="mt-4 flex items-center gap-3"><button type="button" onClick={saveTemplates} className="rounded-[12px] bg-[#d3d3d3] px-5 py-3 font-semibold text-[#1a1a1a] hover:bg-white">Save bill preference</button>{message && <p className="text-sm text-[#a7d7a7]">{message}</p>}</div>
+                    <div className="mt-4 flex flex-wrap items-center gap-3">
+                        <button type="button" onClick={saveTemplates} className="rounded-[12px] bg-[#d3d3d3] px-5 py-3 font-semibold text-[#1a1a1a] hover:bg-white">Save bill preference</button>
+                        <button type="button" onClick={() => void printTestBill()} disabled={testPrintBusy} className="rounded-[12px] border border-[#555] px-5 py-3 font-semibold text-[#f5f5f5] hover:bg-[#3a3a3a] disabled:opacity-50">
+                            {testPrintBusy ? "Printing..." : "Print test bill"}
+                        </button>
+                        {message && <p className="text-sm text-[#a7d7a7]" role="status">{message}</p>}
+                    </div>
                 </section>
             </div>
         </main>

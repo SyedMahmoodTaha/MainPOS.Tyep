@@ -3,12 +3,15 @@ export const BILL_TEMPLATES_STORAGE_KEY = "tyep-bill-templates-v1";
 export const BILL_FIELD_DEFINITIONS = [
     { key: "logo", label: "Logo" },
     { key: "businessName", label: "Business name" },
+    { key: "tagline", label: "Tagline" },
+    { key: "fssai", label: "FSSAI number" },
+    { key: "gst", label: "GST number" },
     { key: "items", label: "Items table" },
     { key: "itemPrice", label: "Item prices" },
     { key: "dateTime", label: "Date and time" },
     { key: "billNumber", label: "Bill number" },
     { key: "billType", label: "Bill type" },
-    { key: "cashierName", label: "Captain" },
+    { key: "cashierName", label: "Cashier name" },
     { key: "customerName", label: "Customer name" },
     { key: "phone", label: "Phone number" },
     { key: "address", label: "Address" },
@@ -20,6 +23,8 @@ export const BILL_FIELD_DEFINITIONS = [
     { key: "discount", label: "Discount" },
     { key: "note", label: "Order note" },
     { key: "footer", label: "Footer" },
+    { key: "companyName", label: "Footer company name" },
+    { key: "footerPhone", label: "Footer phone number" },
 ];
 
 export const DEFAULT_FIELD_LABELS = {
@@ -46,6 +51,12 @@ export const DEFAULT_FIELD_LABELS = {
 const allFields = BILL_FIELD_DEFINITIONS.reduce((fields, field) => ({ ...fields, [field.key]: true }), {});
 const defaultFieldOrder = BILL_FIELD_DEFINITIONS.map((field) => field.key);
 const customElementTypes = new Set(["field", "text", "divider", "logo"]);
+
+const normalizeLegacyFssaiNumber = (value) => {
+    const text = String(value || "").trim();
+    if (!text || /^f(?:a)?ssai\s*:?\s*$/i.test(text)) return "";
+    return text.replace(/^f(?:a)?ssai\s*:?\s*/i, "").trim();
+};
 
 const normalizeCustomElements = (elements = []) => (Array.isArray(elements) ? elements : [])
     .slice(0, 100)
@@ -89,10 +100,15 @@ export const createBillTemplate = (overrides = {}) => ({
     thermalRightMargin: Math.min(5, Math.max(0, Number(overrides.thermalRightMargin ?? 2))),
     businessName: overrides.businessName ?? "Lassi Shop",
     businessNameSize: Math.min(32, Math.max(12, Number(overrides.businessNameSize) || 19)),
+    tagline: overrides.tagline ?? "Chill the Desi Way!",
     headerPhoneNumber: overrides.headerPhoneNumber ?? "9611648843",
-    fssaiText: overrides.fssaiText ?? "FASSAI",
-    footerPhone: overrides.footerPhone ?? "",
+    fssaiNumber: typeof overrides.fssaiNumber === "string"
+        ? overrides.fssaiNumber
+        : normalizeLegacyFssaiNumber(overrides.fssaiText),
+    fssaiText: overrides.fssaiText ?? "",
     gstNumber: overrides.gstNumber ?? "",
+    companyName: overrides.companyName ?? "Yusmira Enterprises",
+    footerPhone: overrides.footerPhone ?? "9611648843",
     totalSize: Math.min(28, Math.max(12, Number(overrides.totalSize) || 17)),
     boldTotal: overrides.boldTotal !== false,
     logoDataUrl: typeof overrides.logoDataUrl === "string" ? overrides.logoDataUrl : "",
@@ -134,6 +150,9 @@ export const defaultBillTemplates = [
         fields: {
             logo: false,
             businessName: true,
+            tagline: false,
+            fssai: false,
+            gst: false,
             items: true,
             itemPrice: false,
             dateTime: true,
@@ -151,6 +170,8 @@ export const defaultBillTemplates = [
             discount: false,
             note: true,
             footer: false,
+            companyName: false,
+            footerPhone: false,
         },
         fieldOrder: ["dateTime", "billNumber", "billType", "divider:kot-customer", "customerName", "tableNumber", "businessName", "divider:kot-items", "items", "divider:kot-notes", "note"],
         dividers: [{ id: "kot-customer", label: "" }, { id: "kot-items", label: "" }, { id: "kot-notes", label: "" }],
@@ -172,12 +193,19 @@ export const defaultBillTemplates = [
 ];
 
 export const normalizeBillTemplate = (template, fallback = defaultBillTemplates[0]) => {
-    const normalized = createBillTemplate({ ...fallback, ...(template || {}) });
+    const fssaiNumber = typeof template?.fssaiNumber === "string"
+        ? template.fssaiNumber
+        : normalizeLegacyFssaiNumber(template?.fssaiText);
+    const normalized = createBillTemplate({ ...fallback, ...(template || {}), fssaiNumber });
+    normalized.fssaiText = fssaiNumber ? `FSSAI: ${fssaiNumber}` : "";
     if (template?.id === "classic" && template.layout === "classic") {
         normalized.layout = "lassi-shop";
         if (!template.footerText || template.footerText === "Thank you for visiting us") {
             normalized.footerText = "Thank You & Visit Again";
         }
+    }
+    if (normalized.layout === "lassi-shop" && !String(template?.footerPhone || "").trim()) {
+        normalized.footerPhone = "9611648843";
     }
     const savedOrder = Array.isArray(template?.fieldOrder) ? template.fieldOrder : [];
     const fieldOrder = savedOrder.includes("items")

@@ -129,23 +129,46 @@ const BillLayoutControls = ({ template, onChange, onLogoUpload }) => {
             </label>
 
             <div className="grid gap-3 border-t border-[#444] pt-3 sm:grid-cols-2">
-                <label className="grid gap-1 text-xs text-[#ababab]">
-                    Header phone (below logo)
-                    <input type="tel" value={template.headerPhoneNumber ?? "9611648843"} onChange={(event) => onChange({ headerPhoneNumber: event.target.value })} className="field" />
-                </label>
-                <label className="grid gap-1 text-xs text-[#ababab]">
-                    FASSAI label
-                    <input value={template.fssaiText ?? "FASSAI"} onChange={(event) => onChange({ fssaiText: event.target.value })} className="field" />
-                </label>
-                <label className="grid gap-1 text-xs text-[#ababab]">
-                    Footer phone number
-                    <input type="tel" value={template.footerPhone || ""} onChange={(event) => onChange({ footerPhone: event.target.value })} className="field" placeholder="Optional" />
-                </label>
-                <label className="grid gap-1 text-xs text-[#ababab]">
-                    GST number
-                    <input value={template.gstNumber || ""} onChange={(event) => onChange({ gstNumber: event.target.value })} className="field" placeholder="Optional" />
-                </label>
-                <p className="text-xs text-[#ababab] sm:col-span-2">These business details are saved with this bill layout and printed in the header/footer when those sections are enabled.</p>
+                {template.layout === "lassi-shop" ? <>
+                    <label className="grid gap-1 text-xs text-[#ababab]">
+                        Cashier bill tagline (printed in quotes)
+                        <input value={template.tagline || ""} onChange={(event) => onChange({ tagline: event.target.value })} className="field" placeholder="Chill the Desi Way!" />
+                    </label>
+                    <label className="grid gap-1 text-xs text-[#ababab]">
+                        FSSAI number
+                        <input value={template.fssaiNumber || ""} onChange={(event) => onChange({ fssaiNumber: event.target.value, fssaiText: event.target.value ? `FSSAI: ${event.target.value}` : "" })} className="field" placeholder="Leave empty to hide" />
+                    </label>
+                    <label className="grid gap-1 text-xs text-[#ababab]">
+                        GST number
+                        <input value={template.gstNumber || ""} onChange={(event) => onChange({ gstNumber: event.target.value })} className="field" placeholder="Leave empty to hide" />
+                    </label>
+                    <label className="grid gap-1 text-xs text-[#ababab]">
+                        Footer company name
+                        <input value={template.companyName || ""} onChange={(event) => onChange({ companyName: event.target.value })} className="field" placeholder="Yusmira Enterprises" />
+                    </label>
+                    <label className="grid gap-1 text-xs text-[#ababab]">
+                        Footer phone number (no label)
+                        <input type="tel" value={template.footerPhone || ""} onChange={(event) => onChange({ footerPhone: event.target.value })} className="field" placeholder="9611648843" />
+                    </label>
+                    <p className="text-xs text-[#ababab] sm:col-span-2">Each line also has its own checkbox above. Empty FSSAI or GST numbers are never printed.</p>
+                </> : <>
+                    <label className="grid gap-1 text-xs text-[#ababab]">
+                        Header phone (other layouts)
+                        <input type="tel" value={template.headerPhoneNumber ?? "9611648843"} onChange={(event) => onChange({ headerPhoneNumber: event.target.value })} className="field" />
+                    </label>
+                    <label className="grid gap-1 text-xs text-[#ababab]">
+                        FSSAI text (other layouts)
+                        <input value={template.fssaiText || ""} onChange={(event) => onChange({ fssaiText: event.target.value })} className="field" placeholder="Optional" />
+                    </label>
+                    <label className="grid gap-1 text-xs text-[#ababab]">
+                        GST number
+                        <input value={template.gstNumber || ""} onChange={(event) => onChange({ gstNumber: event.target.value })} className="field" placeholder="Optional" />
+                    </label>
+                    <label className="grid gap-1 text-xs text-[#ababab]">
+                        Footer phone number
+                        <input type="tel" value={template.footerPhone || ""} onChange={(event) => onChange({ footerPhone: event.target.value })} className="field" placeholder="Optional" />
+                    </label>
+                </>}
             </div>
 
             <details className="border-t border-[#444] pt-3">
@@ -159,7 +182,7 @@ const BillLayoutControls = ({ template, onChange, onLogoUpload }) => {
                     ))}
                 </div>
             </details>
-            <p className="text-xs text-[#ababab]">Uploaded logos print on system printers and supported ESC/POS network printers (converted to monochrome). Network thermal printers use built-in fonts and support a smaller subset of these controls.</p>
+            <p className="text-xs text-[#ababab]">Cashier bills use the same rendered layout on installed and network printers. Kitchen KOTs keep their current thermal-printer layout.</p>
         </div>
     );
 };

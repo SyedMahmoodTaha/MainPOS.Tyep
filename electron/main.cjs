@@ -347,6 +347,9 @@ const normalizePrinterSetting = (value) => {
 const defaultReceiptOptions = {
     logo: true,
     businessName: true,
+    tagline: true,
+    fssai: true,
+    gst: true,
     items: true,
     dateTime: true,
     billNumber: true,
@@ -364,11 +367,19 @@ const defaultReceiptOptions = {
     note: true,
     tableNumber: true,
     footer: true,
+    companyName: true,
+    footerPhone: true,
+};
+
+const normalizeLegacyFssaiNumber = (value) => {
+    const text = String(value || "").trim();
+    if (!text || /^f(?:a)?ssai\s*:?\s*$/i.test(text)) return "";
+    return text.replace(/^f(?:a)?ssai\s*:?\s*/i, "").trim();
 };
 
 const defaultBillTemplates = [
-    { id: "classic", name: "Photo-style cashier bill", layout: "lassi-shop", paperWidth: 80, alignment: "center", businessName: "Lassi Shop", headerPhoneNumber: "9611648843", fssaiText: "FASSAI", footerPhone: "", gstNumber: "", footerText: "Thank You & Visit Again", headerText: "", fields: defaultReceiptOptions },
-    { id: "kitchen-compact", kotTemplateVersion: 3, paperWidthVersion: 1, name: "Kitchen KOT 80mm", layout: "kot", paperWidth: 80, alignment: "center", dividerStyle: "dotted", fontFamily: "verdana", fontSize: 14, titleSize: 16, businessNameSize: 14, horizontalPaddingMm: 8, kotBottomFeedLines: 2, contentPadding: 12, rowSpacing: 4, cellPadding: 4, itemNameWidth: 54, quantityWidth: 16, thermalRightMargin: 3, totalSize: 17, businessName: "Lassi Shop", footerText: "", headerText: "", fields: { ...defaultReceiptOptions, logo: false, customerName: true, phone: false, address: false, deliveryCharges: false, parcelCharges: false, subtotal: false, itemPrice: false, total: false, discount: false, footer: false, dateTime: true, billNumber: true, billType: true, cashierName: false, tableNumber: true, businessName: true }, fieldOrder: ["dateTime", "billNumber", "billType", "divider:kot-customer", "customerName", "tableNumber", "businessName", "divider:kot-items", "items", "divider:kot-notes", "note"], dividers: [{ id: "kot-customer", label: "" }, { id: "kot-items", label: "" }, { id: "kot-notes", label: "" }], fieldLabels: { dateTime: "", billNumber: "KOT -", billType: "", customerName: "Name", businessName: "Biller", tableNumber: "Table No", item: "Item", quantity: "Qty.", note: "Customer Notes" } },
+    { id: "classic", name: "Photo-style cashier bill", layout: "lassi-shop", paperWidth: 80, alignment: "center", businessName: "Lassi Shop", tagline: "Chill the Desi Way!", headerPhoneNumber: "9611648843", fssaiNumber: "", fssaiText: "", footerPhone: "9611648843", companyName: "Yusmira Enterprises", gstNumber: "", footerText: "Thank You & Visit Again", headerText: "", fields: defaultReceiptOptions },
+    { id: "kitchen-compact", kotTemplateVersion: 3, paperWidthVersion: 1, name: "Kitchen KOT 80mm", layout: "kot", paperWidth: 80, alignment: "center", dividerStyle: "dotted", fontFamily: "verdana", fontSize: 14, titleSize: 16, businessNameSize: 14, horizontalPaddingMm: 8, kotBottomFeedLines: 2, contentPadding: 12, rowSpacing: 4, cellPadding: 4, itemNameWidth: 54, quantityWidth: 16, thermalRightMargin: 3, totalSize: 17, businessName: "Lassi Shop", tagline: "", fssaiNumber: "", fssaiText: "", gstNumber: "", companyName: "", footerPhone: "", footerText: "", headerText: "", fields: { ...defaultReceiptOptions, logo: false, customerName: true, phone: false, address: false, deliveryCharges: false, parcelCharges: false, subtotal: false, itemPrice: false, total: false, discount: false, footer: false, dateTime: true, billNumber: true, billType: true, cashierName: false, tableNumber: true, businessName: true, tagline: false, fssai: false, gst: false, companyName: false, footerPhone: false }, fieldOrder: ["dateTime", "billNumber", "billType", "divider:kot-customer", "customerName", "tableNumber", "businessName", "divider:kot-items", "items", "divider:kot-notes", "note"], dividers: [{ id: "kot-customer", label: "" }, { id: "kot-items", label: "" }, { id: "kot-notes", label: "" }], fieldLabels: { dateTime: "", billNumber: "KOT -", billType: "", customerName: "Name", businessName: "Biller", tableNumber: "Table No", item: "Item", quantity: "Qty.", note: "Customer Notes" } },
     { id: "minimal", name: "Minimal receipt", layout: "minimal", paperWidth: 80, alignment: "center", businessName: "Lassi Shop", footerText: "Thank you for visiting us", headerText: "", fields: { ...defaultReceiptOptions, logo: false, address: false, note: false, footer: false } },
     { id: "customer", name: "Customer details", layout: "customer", paperWidth: 80, alignment: "center", businessName: "Lassi Shop", footerText: "Thank you for visiting us", headerText: "Freshly prepared for you", fields: defaultReceiptOptions },
 ];
@@ -420,11 +431,18 @@ const normalizeBillTemplates = (value) => {
             paperWidthVersion: 1,
             fields: normalizeReceiptOptions(saved.fields),
         };
+        normalized.fssaiNumber = typeof saved.fssaiNumber === "string"
+            ? saved.fssaiNumber
+            : normalizeLegacyFssaiNumber(saved.fssaiText);
+        normalized.fssaiText = normalized.fssaiNumber ? `FSSAI: ${normalized.fssaiNumber}` : "";
         if (saved.id === "classic" && saved.layout === "classic") {
             normalized.layout = "lassi-shop";
             if (!saved.footerText || saved.footerText === "Thank you for visiting us") {
                 normalized.footerText = "Thank You & Visit Again";
             }
+        }
+        if (normalized.layout === "lassi-shop" && !String(saved.footerPhone || "").trim()) {
+            normalized.footerPhone = "9611648843";
         }
         return normalized;
     });
@@ -467,6 +485,128 @@ const createEscPosLogo = (template) => {
         raster,
         Buffer.from([0x0a]),
     ]);
+};
+
+const embedDefaultReceiptLogo = (html) => {
+    const imageMarkup = html.match(/<img\b[^>]*alt="Lassi Shop logo"[^>]*>/i)?.[0];
+    if (!imageMarkup) return html;
+    const source = imageMarkup.match(/\bsrc="([^"]*)"/i)?.[1];
+    if (!source || source.startsWith("data:image/")) return html;
+
+    const logoPath = path.join(app.getAppPath(), "dist", "Logo.png");
+    const image = nativeImage.createFromPath(logoPath);
+    if (image.isEmpty()) throw new Error("The bill logo could not be loaded. Check the Logo.png file and try again.");
+    return html.replace(imageMarkup, imageMarkup.replace(source, image.toDataURL()));
+};
+
+const renderCashierHtmlToEscPos = async (html, paperWidth) => {
+    const rollWidth = Number(paperWidth) === 58 ? 58 : 80;
+    const viewportWidth = Math.round((rollWidth / 25.4) * 96);
+    const printerWidth = rollWidth === 58 ? 384 : 576;
+    const printWindow = new BrowserWindow({
+        show: false,
+        frame: false,
+        backgroundColor: "#ffffff",
+        width: viewportWidth,
+        height: 3000,
+        webPreferences: { contextIsolation: true, sandbox: true },
+    });
+
+    try {
+        await printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+        const pageHeight = await printWindow.webContents.executeJavaScript(`(async () => {
+            if (document.fonts?.ready) await document.fonts.ready;
+            const imageResults = await Promise.all([...document.images].map(async (image) => {
+                try {
+                    if (typeof image.decode === "function") await image.decode();
+                    else if (!image.complete) await new Promise((resolve) => {
+                        image.onload = resolve;
+                        image.onerror = resolve;
+                    });
+                    return image.complete && image.naturalWidth > 0;
+                } catch {
+                    return false;
+                }
+            }));
+            if (imageResults.some((loaded) => !loaded)) {
+                throw new Error("The bill logo did not finish loading, so the bill was not sent.");
+            }
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            return Math.ceil(Math.max(
+                document.body?.scrollHeight || 0,
+                document.body?.getBoundingClientRect().height || 0,
+            ));
+        })()`);
+        if (!Number.isFinite(pageHeight) || pageHeight <= 0 || pageHeight > 24000) {
+            throw new Error("Could not measure the bill image. It was not sent to the printer.");
+        }
+
+        printWindow.setContentSize(viewportWidth, pageHeight);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        const capturedImage = await printWindow.webContents.capturePage({
+            x: 0,
+            y: 0,
+            width: viewportWidth,
+            height: pageHeight,
+        });
+        if (capturedImage.isEmpty()) throw new Error("Could not capture the cashier bill image.");
+
+        const resizedImage = capturedImage.resize({ width: printerWidth, quality: "best" });
+        const { width, height } = resizedImage.getSize();
+        const bitmap = resizedImage.toBitmap();
+        if (width !== printerWidth || height <= 0 || bitmap.length < width * height * 4) {
+            throw new Error("Could not convert the cashier bill to the printer's image format.");
+        }
+
+        const bytesPerRow = Math.ceil(width / 8);
+        const raster = Buffer.alloc(bytesPerRow * height);
+        let currentErrors = new Float32Array(width + 2);
+        let nextErrors = new Float32Array(width + 2);
+
+        for (let y = 0; y < height; y += 1) {
+            for (let x = 0; x < width; x += 1) {
+                const pixel = (y * width + x) * 4;
+                const blue = bitmap[pixel];
+                const green = bitmap[pixel + 1];
+                const red = bitmap[pixel + 2];
+                const alpha = bitmap[pixel + 3] / 255;
+                const luminance = (red * 0.299 + green * 0.587 + blue * 0.114) * alpha + 255 * (1 - alpha);
+                const errorIndex = x + 1;
+                const adjustedLuminance = Math.min(255, Math.max(0, luminance + currentErrors[errorIndex]));
+                const quantized = adjustedLuminance < 160 ? 0 : 255;
+                const error = adjustedLuminance - quantized;
+
+                if (quantized === 0) raster[y * bytesPerRow + Math.floor(x / 8)] |= 0x80 >> (x % 8);
+                currentErrors[errorIndex + 1] += error * (7 / 16);
+                nextErrors[errorIndex - 1] += error * (3 / 16);
+                nextErrors[errorIndex] += error * (5 / 16);
+                nextErrors[errorIndex + 1] += error * (1 / 16);
+            }
+            const previousErrors = currentErrors;
+            currentErrors = nextErrors;
+            nextErrors = previousErrors;
+            nextErrors.fill(0);
+        }
+
+        const strips = [];
+        for (let row = 0; row < height; row += 256) {
+            const stripRows = Math.min(256, height - row);
+            const stripBytes = raster.subarray(row * bytesPerRow, (row + stripRows) * bytesPerRow);
+            strips.push(Buffer.from([
+                0x1d, 0x76, 0x30, 0x00,
+                bytesPerRow & 0xff, (bytesPerRow >> 8) & 0xff,
+                stripRows & 0xff, (stripRows >> 8) & 0xff,
+            ]), stripBytes);
+        }
+
+        return Buffer.concat([
+            Buffer.from([0x1b, 0x40]),
+            ...strips,
+            Buffer.from([0x1b, 0x64, 0x03, 0x1d, 0x56, 0x00]),
+        ]);
+    } finally {
+        if (!printWindow.isDestroyed()) printWindow.close();
+    }
 };
 
 const readPrinterSettings = () => {
@@ -829,9 +969,9 @@ const createEscPosReceipt = (order, destination, template) => {
     return serializeOutput();
 };
 
-const sendToNetworkPrinter = (printer, order, destination, template) => new Promise((resolve, reject) => {
+const sendToNetworkPrinter = (printer, receiptBytes) => new Promise((resolve, reject) => {
     const socket = net.createConnection({ host: printer.host, port: printer.port || 9100, timeout: 5000 });
-    socket.on("connect", () => socket.end(createEscPosReceipt(order, destination, template), () => resolve({ printer: `${printer.host}:${printer.port || 9100}` })));
+    socket.on("connect", () => socket.end(receiptBytes, () => resolve({ printer: `${printer.host}:${printer.port || 9100}` })));
     socket.on("timeout", () => socket.destroy(new Error("Printer connection timed out")));
     socket.on("error", (error) => reject(new Error(`Could not connect to printer ${printer.host}:${printer.port || 9100}: ${error.message}`)));
 });
@@ -1195,6 +1335,7 @@ const printOrder = async (event, payload = {}) => {
     if (typeof html !== "string" || !html.trim()) {
         throw new Error("This bill is empty, so it was not printed. Check the bill layout and try again.");
     }
+    const printHtml = embedDefaultReceiptLogo(html);
     const printer = await resolvePrinterSetting(event, destination);
     const networkPrinter = typeof printer === "object" && printer && printer.host
         ? { host: printer.host, port: Number(printer.port) || 9100 }
@@ -1204,7 +1345,11 @@ const printOrder = async (event, payload = {}) => {
         if (!networkPrinter.host) throw new Error(`No ${destination} printer IP configured.`);
         const savedSettings = readPrinterSettings();
         const templateId = savedSettings.selectedBillTemplateIds?.[layoutDestination] || savedSettings.selectedBillTemplateId;
-        return sendToNetworkPrinter(networkPrinter, order, destination, savedSettings.billTemplates.find((template) => template.id === templateId));
+        const selectedTemplate = savedSettings.billTemplates.find((template) => template.id === templateId) || savedSettings.billTemplates[0];
+        const receiptBytes = layoutDestination === "cashier"
+            ? await renderCashierHtmlToEscPos(printHtml, paperWidth || selectedTemplate.paperWidth)
+            : createEscPosReceipt(order, destination, selectedTemplate);
+        return sendToNetworkPrinter(networkPrinter, receiptBytes);
     }
 
     let deviceName = typeof printer === "string" ? printer.trim() : "";
@@ -1221,10 +1366,24 @@ const printOrder = async (event, payload = {}) => {
         height: 3000,
     });
     try {
-        await printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+        await printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(printHtml)}`);
         const pageHeightPx = await printWindow.webContents.executeJavaScript(`(async () => {
             if (document.fonts?.ready) await document.fonts.ready;
-            await Promise.all([...document.images].map((image) => image.decode().catch(() => undefined)));
+            const imageResults = await Promise.all([...document.images].map(async (image) => {
+                try {
+                    if (typeof image.decode === "function") await image.decode();
+                    else if (!image.complete) await new Promise((resolve) => {
+                        image.onload = resolve;
+                        image.onerror = resolve;
+                    });
+                    return image.complete && image.naturalWidth > 0;
+                } catch {
+                    return false;
+                }
+            }));
+            if (imageResults.some((loaded) => !loaded)) {
+                throw new Error("The bill logo did not finish loading, so the bill was not printed.");
+            }
             await new Promise((resolve) => setTimeout(resolve, 400));
             const body = document.body;
             const documentElement = document.documentElement;
