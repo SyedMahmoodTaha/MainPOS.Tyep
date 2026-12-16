@@ -1,7 +1,7 @@
 {
   "name": "Tyep",
   "private": true,
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "Tyep point-of-sale desktop application",
   "author": "Tyep",
   "type": "module",
@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "better-sqlite3": "^13.0.3",
+    "electron-updater": "^6.8.11",
     "firebase": "^13.2.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
@@ -50,12 +51,6 @@
       "electron/*.cjs",
       "node_modules/better-sqlite3/**/*"
     ],
-    "extraResources": [
-      {
-        "from": ".env",
-        "to": ".env"
-      }
-    ],
     "win": {
       "icon": "build/icon.ico",
       "target": [
@@ -77,7 +72,14 @@
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "artifactName": "Tyep Setup ${version}.${ext}"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "SyedMahmoodTaha",
+        "repo": "MainPOS.Tyep"
+      }
+    ]
   },
   "overrides": {
     "@grpc/grpc-js": "^1.13.5"

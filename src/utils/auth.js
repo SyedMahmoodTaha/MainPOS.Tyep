@@ -10,11 +10,6 @@ export const getCurrentUser = () => {
     }
 };
 
-const getConfiguredAccounts = () => [
-    { name: import.meta.env.VITE_CASHIER_NAME, username: import.meta.env.VITE_CASHIER_USERNAME, password: import.meta.env.VITE_CASHIER_PASSWORD, role: "Cashier" },
-    { name: import.meta.env.VITE_ADMIN_NAME, username: import.meta.env.VITE_ADMIN_USERNAME, password: import.meta.env.VITE_ADMIN_PASSWORD, role: "Admin" },
-];
-
 const readStoredUsers = () => {
     try {
         const users = JSON.parse(localStorage.getItem(USERS_STORAGE_KEY));
@@ -24,16 +19,7 @@ const readStoredUsers = () => {
     }
 };
 
-const getAccountRecords = () => {
-    const storedUsers = readStoredUsers();
-    const configuredUsers = getConfiguredAccounts()
-        .filter((account) => account.name && account.username)
-        .map((account) => {
-            const override = storedUsers.find((stored) => stored.originalUsername === account.username || stored.username === account.username);
-            return { ...account, ...override, originalUsername: override?.originalUsername || account.username };
-        });
-    return configuredUsers.concat(storedUsers.filter((stored) => !getConfiguredAccounts().some((configured) => stored.originalUsername === configured.username || stored.username === configured.username)));
-};
+const getAccountRecords = () => readStoredUsers();
 
 const canManageTarget = (currentUser, target) => {
     if (currentUser?.role === "Admin") return true;
@@ -62,6 +48,40 @@ const safeUser = ({ name, username, role, originalUsername, staffProfile }) => (
 export const readUsers = () => getAccountRecords().map(safeUser);
 
 export const saveUsers = (users) => localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(users));
+
+export const getAccountSetupStatus = async () => {
+    if (window.tyepDesktop?.getAccountSetupStatus) return window.tyepDesktop.getAccountSetupStatus();
+    return { needsSetup: getAccountRecords().length === 0, isSyncClient: false };
+};
+
+export const createInitialAdmin = async ({ name, username, password }) => {
+    const nextName = typeof name === "string" ? name.trim() : "";
+    const nextUsername = typeof username === "string" ? username.trim() : "";
+    if (!nextName || nextName.length > 120) throw new Error("Enter a name of 120 characters or fewer.");
+    if (!nextUsername || nextUsername.length > 120) throw new Error("Enter a username of 120 characters or fewer.");
+    if (typeof password !== "string" || password.length < 8 || password.length > 256) {
+        throw new Error("Choose a password between 8 and 256 characters long.");
+    }
+
+    let account;
+    if (window.tyepDesktop?.createInitialAdmin) {
+        account = await window.tyepDesktop.createInitialAdmin({
+            name: nextName,
+            username: nextUsername,
+            password,
+        });
+    } else {
+        if (getAccountRecords().length > 0) throw new Error("An account already exists. Sign in with an existing Admin account.");
+        account = { name: nextName, username: nextUsername, role: "Admin" };
+        saveUsers([{ ...account, password, originalUsername: nextUsername }]);
+    }
+    sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({
+        name: account.name,
+        username: account.username,
+        role: account.role,
+    }));
+    return account;
+};
 
 export const getStaffUsers = async () => {
     if (window.tyepDesktop?.getStaffUsers) return window.tyepDesktop.getStaffUsers();
@@ -192,6 +212,9 @@ const saveUsersInBrowser = (users) => {
             }
             return { ...user, password, originalUsername };
         });
+        if (!nextUsers.some((user) => user.role === "Admin")) {
+            throw new Error("Keep at least one Admin account so you can manage Tyep POS");
+        }
         saveUsers(nextUsers);
         return nextUsers;
     }

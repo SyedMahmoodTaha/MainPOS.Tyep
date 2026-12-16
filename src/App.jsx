@@ -87,8 +87,74 @@ function App() {
   return (
     <>
       <Router>
+        <UpdateNotices />
         <AppRoutes />
       </Router>
+    </>
+  )
+}
+
+function UpdateNotices() {
+  const [updateReady, setUpdateReady] = useState(false)
+  const [updateError, setUpdateError] = useState("")
+  const [versionMismatch, setVersionMismatch] = useState(null)
+
+  useEffect(() => {
+    if (!window.tyepDesktop) return undefined
+    let active = true
+    const refreshUpdateState = async () => {
+      try {
+        const state = await window.tyepDesktop.getUpdateState()
+        if (active) setUpdateReady(state.ready === true)
+      } catch (error) {
+        console.error("Could not read the auto-update status:", error)
+      }
+    }
+    void refreshUpdateState()
+    const stopListening = window.tyepDesktop.onUpdateReady(() => setUpdateReady(true))
+    const onSyncVersion = (event) => {
+      const { localVersion, hostVersion } = event.detail || {}
+      setVersionMismatch(localVersion && hostVersion && localVersion !== hostVersion
+        ? { localVersion, hostVersion }
+        : null)
+    }
+    window.addEventListener("tyep-sync-version", onSyncVersion)
+    return () => {
+      active = false
+      stopListening()
+      window.removeEventListener("tyep-sync-version", onSyncVersion)
+    }
+  }, [])
+
+  const installUpdate = async () => {
+    if (!window.confirm("This closes Tyep POS and installs the update. Continue only when no sale or checkout is in progress. Update the host and client to the same version.")) return
+    setUpdateError("")
+    try {
+      await window.tyepDesktop.installUpdate()
+    } catch (error) {
+      console.error("Could not install the POS update:", error)
+      setUpdateError(error.message)
+    }
+  }
+
+  return (
+    <>
+      {versionMismatch && (
+        <aside className="fixed left-4 right-4 top-4 z-[100] mx-auto max-w-3xl rounded-xl border border-amber-500 bg-[#332b1b] p-4 text-sm text-[#fff1c2] shadow-xl" role="status">
+          This PC is running v{versionMismatch.localVersion}; the host is running v{versionMismatch.hostVersion}. Update both PCs to the same version.
+        </aside>
+      )}
+      {updateReady && (
+        <aside className="fixed bottom-4 left-4 right-4 z-[100] mx-auto max-w-3xl rounded-xl border border-[#777] bg-[#2a2a2a] p-4 text-sm text-[#f5f5f5] shadow-xl" role="status">
+          <p className="font-semibold">A Tyep POS update is ready.</p>
+          <p className="mt-1 text-[#ababab]">It will not restart on its own. Update both PCs together, and restart only when no sale or checkout is open.</p>
+          {updateError && <p className="mt-2 text-[#f08080]" role="alert">Could not install update: {updateError}</p>}
+          <div className="mt-3 flex gap-2">
+            <button type="button" onClick={() => void installUpdate()} className="rounded-lg bg-[#d3d3d3] px-4 py-2 font-semibold text-[#1a1a1a]">Restart now</button>
+            <button type="button" onClick={() => setUpdateReady(false)} className="rounded-lg border border-[#555] px-4 py-2">Later</button>
+          </div>
+        </aside>
+      )}
     </>
   )
 }

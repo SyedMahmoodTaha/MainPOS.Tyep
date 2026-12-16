@@ -168,6 +168,16 @@ export const applySyncSnapshot = async (snapshot, persist = true) => {
         console.error("Ignoring an unsupported POS sync snapshot.");
         return;
     }
+    if (typeof snapshot.appVersion === "string" && window.tyepDesktop?.getAppVersion) {
+        try {
+            const localVersion = await window.tyepDesktop.getAppVersion();
+            window.dispatchEvent(new CustomEvent("tyep-sync-version", {
+                detail: { localVersion, hostVersion: snapshot.appVersion },
+            }));
+        } catch (error) {
+            console.error("Could not compare the sync host and client versions:", error);
+        }
+    }
 
     const pendingUpdates = readPendingUpdates();
     if (snapshot.ackUpdateId) {
@@ -217,6 +227,7 @@ export const applySyncSnapshot = async (snapshot, persist = true) => {
     window.dispatchEvent(new Event("tyep-shop-staff-updated"));
     window.dispatchEvent(new Event("tyep-customers-updated"));
     window.dispatchEvent(new Event("tyep-printer-settings-updated"));
+    window.dispatchEvent(new Event("tyep-sync-state-applied"));
     sendPendingUpdates();
 };
 

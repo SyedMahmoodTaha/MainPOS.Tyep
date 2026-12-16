@@ -1,4 +1,5 @@
 const { app, BrowserWindow, ipcMain, dialog, nativeImage } = require("electron");
+const { autoUpdater } = require("electron-updater");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
 const os = require("node:os");
@@ -23,19 +24,17 @@ const {
     prepareCleanWindowsData,
 } = require("./db-core.cjs");
 
-const envPath = app.isPackaged ? path.join(process.resourcesPath, ".env") : path.join(__dirname, "../.env");
-try {
-    fs.readFileSync(envPath, "utf8").split(/\r?\n/).forEach((line) => {
-        const match = line.match(/^([A-Z0-9_]+)=(.*)$/);
-        if (match && !process.env[match[1]]) process.env[match[1]] = match[2].trim().replace(/^['"]|['"]$/g, "");
-    });
-} catch {
+if (!app.isPackaged) {
+    try {
+        fs.readFileSync(path.join(__dirname, "../.env"), "utf8").split(/\r?\n/).forEach((line) => {
+            const match = line.match(/^(PFL_(?:KITCHEN|CASHIER)_PRINTER)=(.*)$/);
+            if (match && !process.env[match[1]]) process.env[match[1]] = match[2].trim().replace(/^['"]|['"]$/g, "");
+        });
+    } catch (error) {
+        if (error.code !== "ENOENT") console.error("Could not read development printer settings:", error.message);
+    }
 }
 
-const configuredAccounts = [
-    { name: process.env.VITE_CASHIER_NAME, username: process.env.VITE_CASHIER_USERNAME, password: process.env.VITE_CASHIER_PASSWORD, role: "Cashier" },
-    { name: process.env.VITE_ADMIN_NAME, username: process.env.VITE_ADMIN_USERNAME, password: process.env.VITE_ADMIN_PASSWORD, role: "Admin" },
-];
 const authenticatedUsers = new Map();
 const syncPasswordHashCache = new Map();
 const passwordHashForSync = (username, password) => {
@@ -66,6 +65,17 @@ const syncSettingsPath = () => path.join(app.getPath("userData"), "sync-settings
 const syncClientsPath = () => path.join(app.getPath("userData"), "sync-clients.json");
 const usersPath = () => path.join(app.getPath("userData"), "users.json");
 const shopStaffPath = () => path.join(app.getPath("userData"), "shop-staff.json");
+const updaterLogPath = () => path.join(app.getPath("userData"), "updater.log");
+const logUpdaterError = (error) => {
+    const message = error instanceof Error ? error.stack || error.message : String(error);
+    const entry = `${new Date().toISOString()} Auto-update error: ${message}\n`;
+    console.error(entry.trimEnd());
+    try {
+        fs.appendFileSync(updaterLogPath(), entry, "utf8");
+    } catch (writeError) {
+        console.error("Could not write auto-update error to updater.log:", writeError.message);
+    }
+};
 const readShopStaff = () => {
     try {
         const staff = JSON.parse(fs.readFileSync(shopStaffPath(), "utf8"));
@@ -117,21 +127,11 @@ const readUsers = () => {
     try {
         const storedUsers = JSON.parse(fs.readFileSync(usersPath(), "utf8"));
         if (!Array.isArray(storedUsers)) throw new Error("users.json must contain an array");
-        const configuredUsers = configuredAccounts.map((user) => {
-            const override = storedUsers.find((stored) => stored.originalUsername === user.username || stored.username === user.username);
-            return { ...user, ...override, originalUsername: override?.originalUsername || user.username };
-        });
-        return configuredUsers.concat(storedUsers.filter((stored) => !configuredAccounts.some((configured) => stored.originalUsername === configured.username || stored.username === configured.username)));
+        return storedUsers;
     } catch (error) {
-        if (error.code === "ENOENT") {
-            const initialUsers = configuredAccounts
-                .filter((user) => user.name && user.username && user.password)
-                .map((user) => ({ ...user, originalUsername: user.username }));
-            writeUsers(initialUsers);
-            return initialUsers;
-        }
+        if (error.code === "ENOENT") return [];
         console.error("Could not read users.json:", error.message);
-        return configuredAccounts;
+        throw error;
     }
 };
 const writeUsers = (users) => {
@@ -207,6 +207,38 @@ const publicUser = (user, includeStaffProfile = false) => ({
     originalUsername: user.originalUsername || user.username,
     ...(includeStaffProfile ? { memberType: "pos-user", staffProfile: normalizeStaffProfile(user.staffProfile) } : {}),
 });
+const getAccountSetupStatus = () => ({
+    needsSetup: readUsers().length === 0,
+    isSyncClient: readSyncSettings().mode === "client",
+});
+const createInitialAdmin = (event, details = {}) => {
+    if (readSyncSettings().mode === "client") {
+        throw new Error("Create the first Admin account on the sync host. This client will receive it after it connects.");
+    }
+    if (readUsers().length > 0) throw new Error("An account already exists. Sign in with an existing Admin account.");
+
+    const accountDetails = details && typeof details === "object" && !Array.isArray(details) ? details : {};
+    const name = typeof accountDetails.name === "string" ? accountDetails.name.trim() : "";
+    const username = typeof accountDetails.username === "string" ? accountDetails.username.trim() : "";
+    const password = typeof accountDetails.password === "string" ? accountDetails.password : "";
+    if (!name || name.length > 120) throw new Error("Enter a name of 120 characters or fewer.");
+    if (!username || username.length > 120) throw new Error("Enter a username of 120 characters or fewer.");
+    if (password.length < 8 || password.length > 256) throw new Error("Choose a password between 8 and 256 characters long.");
+
+    const admin = {
+        name,
+        username,
+        password,
+        role: "Admin",
+        originalUsername: username,
+        staffProfile: normalizeStaffProfile(),
+    };
+    writeUsers([admin]);
+    authenticatedUsers.set(event.sender.id, { username, role: "Admin" });
+    event.sender.once("destroyed", () => authenticatedUsers.delete(event.sender.id));
+    broadcastSyncState();
+    return { name, username, role: "Admin" };
+};
 const setManagedUsers = (event, users) => {
     const currentUser = requireAuthenticatedUser(event, ["Admin", "Manager", "Assistant Manager"]);
     if (readSyncSettings().mode === "client") {
@@ -231,6 +263,9 @@ const setManagedUsers = (event, users) => {
                 staffProfile: normalizeStaffProfile(user.staffProfile ?? existing?.staffProfile),
             };
         });
+        if (!updatedUsers.some((user) => user.role === "Admin")) {
+            throw new Error("Keep at least one Admin account so you can manage Tyep POS.");
+        }
         if (new Set(updatedUsers.map((user) => user.username)).size !== updatedUsers.length) {
             throw new Error("Usernames must be unique.");
         }
@@ -808,6 +843,7 @@ let syncClients = new Set();
 let syncClientDetails = new Map();
 let pendingSyncClients = new Map();
 let posWindow = null;
+let updateReady = false;
 
 const readApprovedSyncClients = () => {
     try {
@@ -851,6 +887,7 @@ const createSyncSnapshot = (ackUpdateId = "") => {
     return {
         type: "sync-state",
         version: 1,
+        appVersion: app.getVersion(),
         syncedAt: new Date().toISOString(),
         ...(ackUpdateId ? { ackUpdateId } : {}),
         databaseTables,
@@ -1219,6 +1256,13 @@ const printOrder = async (event, payload = {}) => {
 
 app.whenReady().then(() => {
     app.setName("Tyep");
+    autoUpdater.autoInstallOnAppQuit = false;
+    autoUpdater.on("error", logUpdaterError);
+    autoUpdater.on("update-downloaded", (info) => {
+        updateReady = true;
+        console.info(`Tyep update ${info.version} is ready to install.`);
+        if (posWindow && !posWindow.isDestroyed()) posWindow.webContents.send("tyep:update-ready");
+    });
     if (process.platform === "darwin" && app.dock) {
         const iconPath = path.join(app.getAppPath(), "build", "app-icon.png");
         app.dock.setIcon(nativeImage.createFromPath(iconPath));
@@ -1233,6 +1277,20 @@ app.whenReady().then(() => {
         authenticatedUsers.set(event.sender.id, { username: account.username, role: account.role });
         event.sender.once("destroyed", () => authenticatedUsers.delete(event.sender.id));
         return { name: account.name, username: account.username, role: account.role };
+    });
+    ipcMain.handle("tyep:get-account-setup-status", () => getAccountSetupStatus());
+    ipcMain.handle("tyep:create-initial-admin", createInitialAdmin);
+    ipcMain.handle("tyep:get-app-version", () => app.getVersion());
+    ipcMain.handle("tyep:get-update-state", () => ({ ready: updateReady }));
+    ipcMain.handle("tyep:install-update", () => {
+        if (!updateReady) throw new Error("No downloaded update is waiting to install.");
+        try {
+            autoUpdater.quitAndInstall(false, true);
+            updateReady = false;
+        } catch (error) {
+            logUpdaterError(error);
+            throw error;
+        }
     });
     ipcMain.handle("tyep:sign-out", (event) => authenticatedUsers.delete(event.sender.id));
     ipcMain.handle("tyep:get-users", (event) => {
@@ -1523,6 +1581,11 @@ app.whenReady().then(() => {
     const savedSyncSettings = readSyncSettings();
     if (savedSyncSettings.enabled && savedSyncSettings.mode === "host") startSyncServer();
     createWindow();
+    if (app.isPackaged && process.platform === "win32") {
+        setTimeout(() => {
+            autoUpdater.checkForUpdates().catch(logUpdaterError);
+        }, 10000);
+    }
     app.on("activate", () => {
         if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });

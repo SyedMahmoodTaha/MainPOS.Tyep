@@ -1,9 +1,11 @@
-name: Windows Build
+name: Windows Release
 
 on:
   push:
-    branches: ["main", "master"]
-  workflow_dispatch:
+    tags: ["v*"]
+
+permissions:
+  contents: write
 
 jobs:
   build-windows:
@@ -23,81 +25,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Create local account configuration
-        shell: pwsh
-        env:
-          CASHIER_NAME: ${{ secrets.VITE_CASHIER_NAME }}
-          CASHIER_USERNAME: ${{ secrets.VITE_CASHIER_USERNAME }}
-          CASHIER_PASSWORD: ${{ secrets.VITE_CASHIER_PASSWORD }}
-          ADMIN_NAME: ${{ secrets.VITE_ADMIN_NAME }}
-          ADMIN_USERNAME: ${{ secrets.VITE_ADMIN_USERNAME }}
-          ADMIN_PASSWORD: ${{ secrets.VITE_ADMIN_PASSWORD }}
-        run: |
-          $required = @(
-            "CASHIER_NAME",
-            "CASHIER_USERNAME",
-            "CASHIER_PASSWORD",
-            "ADMIN_NAME",
-            "ADMIN_USERNAME",
-            "ADMIN_PASSWORD"
-          )
-          foreach ($name in $required) {
-            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
-              throw "Missing required repository secret for $name"
-            }
-          }
-          $lines = @(
-            "VITE_CASHIER_NAME=$env:CASHIER_NAME",
-            "VITE_CASHIER_USERNAME=$env:CASHIER_USERNAME",
-            "VITE_CASHIER_PASSWORD=$env:CASHIER_PASSWORD",
-            "VITE_ADMIN_NAME=$env:ADMIN_NAME",
-            "VITE_ADMIN_USERNAME=$env:ADMIN_USERNAME",
-            "VITE_ADMIN_PASSWORD=$env:ADMIN_PASSWORD"
-          )
-          [System.IO.File]::WriteAllLines(".env", $lines, [System.Text.UTF8Encoding]::new($false))
-
       - name: Build Vite app
         run: npm run build
 
-      - name: Package portable Windows app
-        run: npx electron-builder --win dir --x64
-
-      - name: Verify packaged account configuration
-        shell: pwsh
-        run: |
-          $resourceEnv = Get-ChildItem -Path release -Filter ".env" -File -Recurse |
-            Where-Object { $_.Directory.Name -eq "resources" } |
-            Select-Object -First 1
-          if (-not $resourceEnv) {
-            throw "The packaged POS is missing resources/.env"
-          }
-          $contents = Get-Content -Path $resourceEnv.FullName -Raw
-          $required = @(
-            "VITE_ADMIN_NAME",
-            "VITE_ADMIN_USERNAME",
-            "VITE_ADMIN_PASSWORD",
-            "VITE_CASHIER_NAME",
-            "VITE_CASHIER_USERNAME",
-            "VITE_CASHIER_PASSWORD"
-          )
-          foreach ($name in $required) {
-            $pattern = "(?m)^" + [regex]::Escape($name) + "=.+$"
-            if ($contents -notmatch $pattern) {
-              throw "Packaged account configuration is missing $name"
-            }
-          }
-
-      - name: Create portable app ZIP
-        shell: pwsh
-        run: |
-          $appDirectory = "release/Tyep"
-          New-Item -ItemType Directory -Force -Path $appDirectory | Out-Null
-          Copy-Item -Path "release/win-unpacked/*" -Destination $appDirectory -Recurse -Force
-          Compress-Archive -Path $appDirectory -DestinationPath "release/Tyep-windows-x64.zip" -Force
-
-      - name: Upload portable POS app
-        uses: actions/upload-artifact@v4
-        with:
-          name: tyep-pos-windows-portable
-          path: release/Tyep-windows-x64.zip
-          if-no-files-found: error
+      - name: Build and publish Windows installer
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx electron-builder --win nsis --x64 --publish always
