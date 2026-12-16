@@ -22,6 +22,7 @@ const Customers = lazy(() => import("./pages/Customers.jsx"))
 const Inventory = lazy(() => import("./pages/Inventory.jsx"))
 const MoreSettings = lazy(() => import("./pages/MoreSettings.jsx"))
 const QuickActionSettings = lazy(() => import("./pages/QuickActionSettings.jsx"))
+const Version = lazy(() => import("./pages/Version.jsx"))
 const Tables = lazy(() => import("./pages/Tables.jsx"))
 const Delivery = lazy(() => import("./pages/Delivery.jsx"))
 
@@ -192,6 +193,7 @@ function AppRoutes() {
           <Route path="/inventory" element={<Inventory />} />
           <Route path="/more-settings" element={<MoreSettings />} />
           <Route path="/quick-action-settings" element={<QuickActionSettings />} />
+          <Route path="/version" element={<Version />} />
           <Route path="/all-orders" element={["Admin", "Manager", "Assistant Manager"].includes(currentUser?.role) ? <AllOrders /> : <Navigate to="/" replace />} />
           <Route path="/bill-printing-preferences" element={<BillPrintingPreferences />} />
           <Route path="/admin-settings" element={currentUser?.role === "Admin" ? <AdminSettings /> : <Navigate to="/" replace />} />
