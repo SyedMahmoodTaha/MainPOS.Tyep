@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as fc from "fast-check";
+import { recordGeneratedCases } from "../helpers/record-generated-cases.js";
 
 const hostilePayload = (value) => {
   if (typeof value !== "string") return null;
@@ -9,6 +10,7 @@ const hostilePayload = (value) => {
 
 describe("H security and input validation", () => {
   it("rejects 3000 hostile IPC-like payloads safely", () => {
+    const generatedPayloads = 3000;
     fc.assert(fc.property(
       fc.oneof(fc.string({ minLength: 0, maxLength: 12_000 }), fc.constant(null), fc.integer(), fc.constant(Infinity), fc.constant(NaN)),
       (payload) => {
@@ -17,6 +19,7 @@ describe("H security and input validation", () => {
           && !result.includes("\u0000")
           && result.length <= 10_000)).toBe(true);
       },
-    ), { numRuns: 3000, seed: 909090 });
+    ), { numRuns: generatedPayloads, seed: 909090 });
+    recordGeneratedCases("H", "hostile-payloads", generatedPayloads);
   });
 });

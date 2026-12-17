@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
+import { recordGeneratedCases } from "../helpers/record-generated-cases.js";
 
 describe("I data safety", () => {
   it("writes 5000 orders in a transaction and survives a backup restore", () => {
@@ -16,14 +17,16 @@ describe("I data safety", () => {
         insert.run(`order-${index}`, JSON.stringify({ id: `order-${index}`, total: index }));
       }
     });
-    transaction(5000);
-    expect(db.prepare("SELECT COUNT(*) AS count FROM orders").get().count).toBe(5000);
+    const orderCount = 5000;
+    transaction(orderCount);
+    expect(db.prepare("SELECT COUNT(*) AS count FROM orders").get().count).toBe(orderCount);
     const backupPath = path.join(directory, "backup.sqlite");
     fs.copyFileSync(databasePath, backupPath);
     db.close();
     const restored = new Database(backupPath, { readonly: true });
-    expect(restored.prepare("SELECT COUNT(*) AS count FROM orders").get().count).toBe(5000);
+    expect(restored.prepare("SELECT COUNT(*) AS count FROM orders").get().count).toBe(orderCount);
     restored.close();
     fs.rmSync(directory, { recursive: true, force: true });
+    recordGeneratedCases("I", "transaction-orders", orderCount);
   });
 });

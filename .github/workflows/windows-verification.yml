@@ -1,0 +1,117 @@
+name: Windows Verification
+
+on:
+  workflow_call:
+    outputs:
+      overall_status:
+        description: Final A-Y report status after installed-app verification
+        value: ${{ jobs.windows-test-build.outputs.overall_status }}
+      owner_signoff_status:
+        description: Whether owner hardware and pilot sign-offs are complete
+        value: ${{ jobs.windows-test-build.outputs.owner_signoff_status }}
+
+permissions:
+  contents: read
+
+jobs:
+  windows-test-build:
+    runs-on: windows-latest
+    timeout-minutes: 360
+    outputs:
+      overall_status: ${{ steps.report-status.outputs.overall_status }}
+      owner_signoff_status: ${{ steps.report-status.outputs.owner_signoff_status }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run full test, coverage, and mutation gates
+        env:
+          CI: "true"
+          TYEP_USER_DATA: ${{ runner.temp }}\tyep-test-data
+        run: npm run test:all
+
+      - name: Build non-publishing NSIS installer
+        run: npx electron-builder --win nsis --x64 --publish never
+
+      - name: Upload test installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tyep-Setup-test
+          path: release/Tyep Setup *.exe
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Install test build silently
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem release -Filter "Tyep Setup *.exe" | Select-Object -First 1
+          if (-not $installer) { throw "NSIS installer was not produced." }
+          $installDir = Join-Path $env:RUNNER_TEMP "Tyep-Installed"
+          $process = Start-Process -FilePath $installer.FullName -ArgumentList @("/S", "/D=$installDir") -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Silent installer failed with exit code $($process.ExitCode)." }
+          $executable = Join-Path $installDir "Tyep.exe"
+          if (-not (Test-Path $executable)) { throw "Installed Tyep.exe was not found at $executable." }
+          "TYEP_INSTALLED_EXE=$executable" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Run installed-app smoke and cashier robot
+        env:
+          CI: "true"
+          TYEP_FAKE_PRINTERS: "1"
+          TYEP_USER_DATA: ${{ runner.temp }}\tyep-installed-data
+          PLAYWRIGHT_JSON_OUTPUT_NAME: test-results/playwright-installed.json
+        run: npm run test:e2e
+
+      - name: Generate final test report
+        if: always()
+        run: npm run test:report
+
+      - name: Determine report and owner sign-off status
+        id: report-status
+        if: always()
+        shell: pwsh
+        run: |
+          $reportStatus = "INCOMPLETE"
+          if (Test-Path TEST-REPORT.md) {
+            $report = Get-Content TEST-REPORT.md -Raw
+            $match = [regex]::Match($report, '(?m)^\*\*Overall:\*\*\s+(PASS|INCOMPLETE)')
+            if ($match.Success) { $reportStatus = $match.Groups[1].Value }
+          }
+          $ownerStatus = "INCOMPLETE"
+          if (Test-Path OWNER-SIGNOFF.json) {
+            $signoff = Get-Content OWNER-SIGNOFF.json -Raw | ConvertFrom-Json
+            $requiredSignoffs = @($signoff.L, $signoff.X)
+            $complete = @($requiredSignoffs | Where-Object {
+              $_.status -eq "DONE" -and
+              -not [string]::IsNullOrWhiteSpace($_.completedBy) -and
+              -not [string]::IsNullOrWhiteSpace($_.completedAt) -and
+              -not [string]::IsNullOrWhiteSpace($_.evidence)
+            })
+            if ($complete.Count -eq 2) { $ownerStatus = "DONE" }
+          }
+          "overall_status=$reportStatus" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "owner_signoff_status=$ownerStatus" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Upload test report, coverage, mutation results, and failure evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tyep-test-results
+          path: |
+            TEST-REPORT.md
+            OWNER-SIGNOFF.json
+            test-results/
+            coverage/
+            reports/mutation/
+            playwright-report/
+          if-no-files-found: warn
+          retention-days: 30

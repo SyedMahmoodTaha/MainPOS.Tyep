@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import * as fc from "fast-check";
 import { normalizeBillTemplates } from "../../src/utils/billTemplates.js";
+import { recordGeneratedCases } from "../helpers/record-generated-cases.js";
 
 describe("printer layout migration fuzz", () => {
   it("normalizes 1000 generated settings files to exactly two layouts", () => {
+    const generatedSettings = 1000;
     fc.assert(fc.property(
       fc.array(fc.record({
         id: fc.oneof(fc.constant("classic"), fc.constant("kitchen-compact"), fc.constant("minimal"), fc.constant("customer"), fc.string()),
@@ -19,6 +21,7 @@ describe("printer layout migration fuzz", () => {
         expect(normalized.map((template) => template.layout).sort()).toEqual(["kot", "lassi-shop"]);
         expect(normalized.every((template) => Number.isFinite(template.leftPaddingMm) || template.layout === "kot")).toBe(true);
       },
-    ), { numRuns: 1000, seed: 204416 });
+    ), { numRuns: generatedSettings, seed: 204416 });
+    recordGeneratedCases("E", "legacy-settings", generatedSettings);
   });
 });

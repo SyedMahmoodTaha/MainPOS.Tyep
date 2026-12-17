@@ -203,10 +203,8 @@ export const applySyncSnapshot = async (snapshot, persist = true) => {
     try {
         const currentUser = JSON.parse(sessionStorage.getItem("tyep-auth-user"));
         if (currentUser) {
-            const syncedUser = snapshot.users.find((user) =>
-                user.username === currentUser.username || user.originalUsername === currentUser.username,
-            );
-            if (!syncedUser || syncedUser.username !== currentUser.username || syncedUser.role !== currentUser.role) {
+            const syncedUser = snapshot.users.find((user) => user.username === currentUser.username);
+            if (!syncedUser || syncedUser.role !== currentUser.role) {
                 sessionStorage.removeItem("tyep-auth-user");
                 await window.tyepDesktop?.signOut?.();
                 window.location.reload();
@@ -268,6 +266,7 @@ const openSyncClient = (settings) => {
             if (payload?.type === "sync-authorized") {
                 if (payload.token) localStorage.setItem(SYNC_CLIENT_TOKEN_KEY, payload.token);
                 setClientSyncStatus("connected");
+                sendPendingUpdates();
                 return;
             }
             if (payload?.type === "auth-rejected" || payload?.type === "auth-required") {

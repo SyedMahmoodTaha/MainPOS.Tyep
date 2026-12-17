@@ -1,10 +1,12 @@
 import net from "node:net";
 import { describe, expect, it } from "vitest";
 import { appendRawPrintFinish } from "../../electron/print-core.cjs";
+import { recordGeneratedCases } from "../helpers/record-generated-cases.js";
 
 describe("fake Ethernet printer pipeline", () => {
   it("records and decodes 3000 complete ESC/POS jobs", async () => {
-    for (let index = 0; index < 3000; index += 1) {
+    const jobs = 3000;
+    for (let index = 0; index < jobs; index += 1) {
       const server = net.createServer((socket) => {
         const chunks = [];
         socket.on("data", (chunk) => chunks.push(chunk));
@@ -34,5 +36,6 @@ describe("fake Ethernet printer pipeline", () => {
       });
       await new Promise((resolve) => server.on("close", resolve));
     }
+    recordGeneratedCases("C", "fake-printer-jobs", jobs);
   });
 });

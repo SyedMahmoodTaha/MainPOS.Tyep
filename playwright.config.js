@@ -5,7 +5,11 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 10_000 },
   workers: 1,
-  reporter: [["list"]],
+  outputDir: "test-results/playwright",
+  reporter: [
+    ["list"],
+    ["json", { outputFile: process.env.PLAYWRIGHT_JSON_OUTPUT_NAME || "test-results/playwright.json" }],
+  ],
   use: {
     screenshot: "only-on-failure",
     video: "retain-on-failure",

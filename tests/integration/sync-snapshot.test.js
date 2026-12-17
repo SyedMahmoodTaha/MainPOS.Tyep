@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { recordGeneratedCases } from "../helpers/record-generated-cases.js";
 
 const makeOrder = (index) => ({
   id: `order-${index}`,
@@ -20,5 +21,6 @@ describe("F host/client sync", () => {
     };
     expect(snapshot.orders).toHaveLength(500);
     expect(JSON.parse(JSON.stringify(snapshot)).orders).toEqual(orders);
+    recordGeneratedCases("F", "snapshot-orders", orders.length);
   });
 });

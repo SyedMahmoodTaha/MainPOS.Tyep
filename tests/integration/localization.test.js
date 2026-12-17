@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { recordGeneratedCases } from "../helpers/record-generated-cases.js";
 
 describe("S localization accessibility usability", () => {
   it("normalizes 1000 multilingual UI values", () => {
@@ -16,5 +17,6 @@ describe("S localization accessibility usability", () => {
       expect(typeof value).toBe("string");
       expect(value.length).toBeGreaterThan(0);
     }
+    recordGeneratedCases("S", "multilingual-values", 1000);
   });
 });

@@ -5,8 +5,9 @@ import path from "node:path";
 
 test("first-run app opens with a temporary data folder", async () => {
   const tempData = fs.mkdtempSync(path.join(os.tmpdir(), "tyep-e2e-"));
+  const executablePath = process.env.TYEP_INSTALLED_EXE;
   const app = await electron.launch({
-    args: ["."],
+    ...(executablePath ? { executablePath, args: [] } : { args: ["."] }),
     env: {
       ...process.env,
       TYEP_USER_DATA: tempData,

@@ -14,11 +14,13 @@
     "dist": "npm run build && electron-builder --win nsis --x64 --publish never",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test:quick": "vitest run tests/unit tests/integration",
-    "test:all": "npm run lint && npm run build && npm run test:quick && npm run test:coverage && npm run test:e2e && npm run test:report",
-    "test:long": "vitest run tests/long",
+    "test:quick": "node -e \"const fs=require('node:fs'); fs.rmSync('test-results/generated-cases',{recursive:true,force:true}); fs.rmSync('test-results/robot-cashier-result.json',{force:true}); fs.rmSync('test-results/playwright-installed.json',{force:true}); fs.mkdirSync('test-results',{recursive:true})\" && vitest run tests/unit tests/integration --reporter=default --reporter=json --outputFile=test-results/vitest-fast.json",
+    "test:all": "npm run test:static && npm run build && npm run test:quick && npm run test:coverage && npm run test:e2e && npm run test:mutation && npm run test:long && npm run test:report",
+    "test:long": "node -e \"require('node:fs').mkdirSync('test-results',{recursive:true})\" && vitest run tests/long --reporter=default --reporter=json --outputFile=test-results/vitest-long.json",
     "test:e2e": "playwright test",
     "test:coverage": "vitest run tests/unit tests/integration --coverage",
+    "test:mutation": "node scripts/run-mutation-tests.cjs",
+    "test:static": "npm run lint && node -e \"const fs=require('node:fs'); fs.mkdirSync('test-results',{recursive:true}); fs.writeFileSync('test-results/static-analysis.json',JSON.stringify({tool:'oxlint',passed:true}))\"",
     "test:report": "node scripts/generate-test-report.cjs"
   },
   "dependencies": {
@@ -34,6 +36,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
+    "@stryker-mutator/core": "^10.1.1",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
     "@vitejs/plugin-react": "^6.1.0",
@@ -96,6 +99,7 @@
     "semver": "^7.8.6",
     "tar": "^8.1.9",
     "glob": "^15.0.5",
-    "minimatch": "^11.0.13"
+    "minimatch": "^11.0.13",
+    "qs": "^6.17.2"
   }
 }

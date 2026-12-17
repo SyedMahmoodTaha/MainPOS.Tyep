@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { recordGeneratedCases } from "../helpers/record-generated-cases.js";
 
 describe("M table fill-and-clear cycles", () => {
   it("runs 20 cycles x 4 completion variations and validates table totals", () => {
@@ -33,5 +34,6 @@ describe("M table fill-and-clear cycles", () => {
     }
     expect(billCount).toBe(360);
     expect(kotCount).toBe(360);
+    recordGeneratedCases("M", "table-completions", billCount);
   });
 });

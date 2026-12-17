@@ -1435,6 +1435,19 @@ const printOrder = async (event, payload = {}) => {
         throw new Error("This bill is empty, so it was not printed. Check the bill layout and try again.");
     }
     const printHtml = embedDefaultReceiptLogo(html);
+    if (process.env.CI === "true" && process.env.TYEP_FAKE_PRINTERS === "1") {
+        const outputDirectory = path.join(app.getPath("userData"), "fake-printer-spool");
+        fs.mkdirSync(outputDirectory, { recursive: true });
+        const outputPath = path.join(outputDirectory, `${Date.now()}-${crypto.randomUUID()}.json`);
+        fs.writeFileSync(outputPath, JSON.stringify({
+            destination,
+            templateDestination: layoutDestination,
+            paperWidth,
+            order,
+            html: printHtml,
+        }));
+        return true;
+    }
     const printer = await resolvePrinterSetting(event, destination);
     const networkPrinter = typeof printer === "object" && printer && printer.host
         ? { host: printer.host, port: Number(printer.port) || 9100 }
@@ -1764,6 +1777,12 @@ app.whenReady().then(() => {
     ipcMain.handle("tyep:set-users", setManagedUsers);
     ipcMain.handle("tyep:print-order", printOrder);
     ipcMain.handle("tyep:get-printers", async (event) => {
+        if (process.env.CI === "true" && process.env.TYEP_FAKE_PRINTERS === "1") {
+            return [
+                { name: "Tyep Fake Cashier", status: 0 },
+                { name: "Tyep Fake Kitchen", status: 0 },
+            ];
+        }
         try {
             return await event.sender.getPrintersAsync();
         } catch {

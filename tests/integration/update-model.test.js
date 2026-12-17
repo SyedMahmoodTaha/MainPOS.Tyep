@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { recordGeneratedCases } from "../helpers/record-generated-cases.js";
 
 describe("G update flow", () => {
   it("generates 400 update-state transition cases", () => {
@@ -17,5 +18,6 @@ describe("G update flow", () => {
       cases += 1;
     }
     expect(cases).toBe(400);
+    recordGeneratedCases("G", "update-state-transitions", cases);
   });
 });

@@ -1,279 +1,306 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { spawnSync } = require("node:child_process");
 
 const root = path.resolve(__dirname, "..");
 const resultDirectory = path.join(root, "test-results");
-fs.mkdirSync(resultDirectory, { recursive: true });
-
-const runVitest = (name, args) => {
-  const outputFile = path.join(resultDirectory, `${name}.json`);
-  const run = spawnSync(process.platform === "win32" ? "npx.cmd" : "npx", [
-    "vitest", "run", ...args,
-    "--reporter=json",
-    `--outputFile=${outputFile}`,
-  ], { cwd: root, encoding: "utf8" });
-  let json = null;
-  try { json = JSON.parse(fs.readFileSync(outputFile, "utf8")); } catch {}
-  return { run, json, outputFile };
-};
-
-const fast = runVitest("vitest-fast", ["tests/unit", "tests/integration"]);
-const longRun = runVitest("vitest-long", ["tests/long"]);
-const playwrightJson = path.join(resultDirectory, "playwright.json");
-const playwrightRun = spawnSync(process.platform === "win32" ? "npx.cmd" : "npx", [
-  "playwright", "test",
-  "--reporter=json",
-], { cwd: root, encoding: "utf8", env: { ...process.env, PLAYWRIGHT_JSON_OUTPUT_NAME: playwrightJson } });
-let playwrightResults = null;
-try { playwrightResults = JSON.parse(fs.readFileSync(playwrightJson, "utf8")); } catch {}
-const e2eStats = (() => {
-  let passed = 0;
-  let failed = 0;
-  let skipped = 0;
-  for (const suite of playwrightResults?.suites || []) {
-    for (const spec of suite.specs || []) {
-      for (const test of spec.tests || []) {
-        if (test.status === "expected" || test.status === "passed") passed += 1;
-        else if (test.status === "skipped") skipped += 1;
-        else failed += 1;
-      }
-    }
+const readJson = (relativePath) => {
+  const filePath = path.join(root, relativePath);
+  try {
+    return JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
   }
-  return { tests: passed + failed + skipped, passed, failed, skipped };
-})();
+};
 
 const areaDefinitions = [
-  ["A", "Bill math and data", "tests/unit/bill-math.test.js"],
-  ["B", "Bill layout rendering", "tests/unit/layout-rendering.test.js"],
-  ["C", "Print pipeline with fake printers", "tests/integration/print-pipeline.test.js"],
-  ["D", "Button-flow state machine", "tests/unit/button-flow.test.js"],
-  ["E", "Settings migration", "tests/unit/layout-migration.test.js", "tests/integration/layout-fuzz.test.js"],
-  ["F", "Host/client sync", "tests/integration/sync-snapshot.test.js"],
-  ["G", "Auto-update", "tests/integration/update-model.test.js"],
-  ["H", "Security and input validation", "tests/integration/security-fuzz.test.js"],
-  ["I", "Data safety", "tests/integration/data-safety.test.js"],
-  ["J", "Soak and performance", "tests/long/print-soak.test.js"],
-  ["K", "Packaged-app smoke", null],
-  ["L", "Real-hardware checklist", null],
-  ["M", "Table fill-and-clear cycles", "tests/integration/table-cycles.test.js"],
-  ["N", "Black-box robot cashier", "tests/integration/black-box-model.test.js"],
-  ["O", "Test-design techniques", "tests/integration/test-techniques.test.js"],
-  ["P", "Negative, fuzz and destructive", "tests/integration/fuzz-destructive.test.js", "tests/integration/layout-fuzz.test.js"],
-  ["Q", "Fault injection and recovery", "tests/integration/chaos-recovery.test.js"],
-  ["R", "Compatibility and conversion", "tests/integration/compatibility.test.js"],
-  ["S", "Localization, accessibility and usability", "tests/integration/localization.test.js"],
-  ["T", "Date and time", "tests/integration/date-time.test.js"],
-  ["U", "Baseline, regression and benchmark", "tests/integration/baseline.test.js"],
-  ["V", "Mutation, coverage and static analysis", "tests/integration/mutation-static.test.js"],
-  ["W", "Concurrency, load and volume", "tests/integration/concurrency.test.js"],
-  ["X", "Pilot and acceptance testing", null],
-  ["Y", "Test management and documentation", "tests/integration/management.test.js"],
+  ["A", "Bill math and data", ["tests/unit/bill-math.test.js"], true],
+  ["B", "Bill layout rendering", ["tests/unit/layout-rendering.test.js"], true],
+  ["C", "Print pipeline with fake printers", ["tests/integration/print-pipeline.test.js"], false],
+  ["D", "Button-flow state machine", ["tests/unit/button-flow.test.js"], true],
+  ["E", "Settings migration", ["tests/unit/layout-migration.test.js", "tests/integration/layout-fuzz.test.js"], true],
+  ["F", "Host/client sync", ["tests/unit/network-sync.test.js", "tests/integration/sync-snapshot.test.js"], false],
+  ["G", "Auto-update", ["tests/integration/update-model.test.js"], false],
+  ["H", "Security and input validation", ["tests/integration/security-fuzz.test.js"], false],
+  ["I", "Data safety", ["tests/integration/data-safety.test.js"], false],
+  ["J", "Soak and performance", ["tests/long/print-soak.test.js"], false],
+  ["K", "Packaged-app smoke", [], true],
+  ["L", "Real-hardware checklist", [], false],
+  ["M", "Table fill-and-clear cycles", ["tests/integration/table-cycles.test.js"], false],
+  ["N", "Black-box robot cashier", [], true],
+  ["O", "Test-design techniques", ["tests/integration/test-techniques.test.js"], false],
+  ["P", "Negative, fuzz and destructive", ["tests/integration/fuzz-destructive.test.js"], false],
+  ["Q", "Fault injection and recovery", ["tests/integration/chaos-recovery.test.js"], false],
+  ["R", "Compatibility and conversion", ["tests/integration/compatibility.test.js"], false],
+  ["S", "Localization, accessibility and usability", ["tests/integration/localization.test.js"], false],
+  ["T", "Date and time", ["tests/integration/date-time.test.js"], false],
+  ["U", "Baseline, regression and benchmark", ["tests/integration/baseline.test.js"], false],
+  ["V", "Mutation, coverage and static analysis", [], true],
+  ["W", "Concurrency, load and volume", ["tests/integration/concurrency.test.js"], false],
+  ["X", "Pilot and acceptance testing", [], false],
+  ["Y", "Test management and documentation", ["tests/integration/management.test.js"], false],
 ];
 
-const sourceMap = new Map();
-for (const [, , ...files] of areaDefinitions) {
-  for (const file of files.filter(Boolean)) sourceMap.set(file.replaceAll("\\", "/"), areaDefinitions.find((area) => area.slice(2).includes(file))?.[0]);
+const normalizeRelativePath = (fileName) => path.relative(root, fileName).replaceAll("\\", "/");
+const vitestFiles = new Map();
+for (const resultFile of ["test-results/vitest-fast.json", "test-results/vitest-long.json"]) {
+  const report = readJson(resultFile);
+  for (const testFile of report?.testResults || []) {
+    const fileName = normalizeRelativePath(testFile.name);
+    const counts = { tests: 0, passed: 0, failed: 0, skipped: 0 };
+    for (const assertion of testFile.assertionResults || []) {
+      counts.tests += 1;
+      if (assertion.status === "passed") counts.passed += 1;
+      else if (assertion.status === "failed") counts.failed += 1;
+      else counts.skipped += 1;
+    }
+    vitestFiles.set(fileName, counts);
+  }
 }
 
-const collectAssertionResults = (json) => {
-  const rows = [];
-  for (const file of json?.testResults || []) {
-    const fileName = path.relative(root, file.name).replaceAll("\\", "/");
-    for (const assertion of file.assertionResults || []) {
-      rows.push({
-        fileName,
-        title: assertion.title || "",
-        status: assertion.status,
-      });
+const addCounts = (target, source) => {
+  target.tests += source.tests;
+  target.passed += source.passed;
+  target.failed += source.failed;
+  target.skipped += source.skipped;
+};
+
+const walkPlaywright = (suites, callback) => {
+  for (const suite of suites || []) {
+    for (const spec of suite.specs || []) {
+      for (const result of spec.tests || []) callback(suite.file || spec.file || "", spec.title || "", result);
     }
-  }
-  return rows;
-};
-
-const assertionRows = [
-  ...collectAssertionResults(fast.json),
-  ...collectAssertionResults(longRun.json),
-];
-
-const generatedCountFromSource = (fileName) => {
-  try {
-    const source = fs.readFileSync(path.join(root, fileName), "utf8");
-    const match = source.match(/GENERATED_CASES\s*=\s*(\d+)/);
-    return match ? Number(match[1]) : null;
-  } catch {
-    return null;
+    walkPlaywright(suite.suites, callback);
   }
 };
 
-const inferredCounts = new Map();
-for (const row of assertionRows) {
-  let area = null;
-  for (const [letter, , ...files] of areaDefinitions) {
-    if (files.some((file) => file && row.fileName.endsWith(file))) {
-      area = letter;
-      break;
-    }
-  }
-  if (!area) continue;
-  const value = inferredCounts.get(area) || { tests: 0, passed: 0, failed: 0, skipped: 0 };
-  value.tests += 1;
-  if (row.status === "passed") value.passed += 1;
-  else if (row.status === "failed") value.failed += 1;
-  else value.skipped += 1;
-  const sourceCount = generatedCountFromSource(row.fileName);
-  if (sourceCount) {
-    value.tests = sourceCount;
-    value.passed = row.status === "passed" ? sourceCount : 0;
-    value.failed = row.status === "failed" ? sourceCount : 0;
-  }
-  inferredCounts.set(area, value);
-};
-
-// Add generated counts to areas whose source declares a real loop count.
-const declaredCounts = [
-  ["A", 3000],
-  ["B", 1000],
-  ["C", 3000],
-  ["D", 2000],
-  ["E", 1000],
-  ["F", 500],
-  ["G", 400],
-  ["H", 3000],
-  ["I", 5000],
-  ["J", 5000],
-  ["M", 360],
-  ["N", 3000],
-  ["O", 2000],
-  ["P", 5000],
-  ["Q", 1000],
-  ["R", 384],
-  ["S", 1000],
-  ["T", 5],
-  ["U", 2000],
-  ["W", 10000],
-];
-for (const [letter, count] of declaredCounts) {
-  const value = inferredCounts.get(letter);
-  if (value && value.passed > 0) {
-    value.tests = count;
-    value.passed = count;
-  }
+const playwrightReports = [readJson("test-results/playwright-installed.json")].filter(Boolean);
+const playwrightCounts = new Map();
+for (const letter of ["K", "N"]) playwrightCounts.set(letter, { tests: 0, passed: 0, failed: 0, skipped: 0 });
+for (const report of playwrightReports) {
+  walkPlaywright(report.suites, (fileName, title, result) => {
+    const file = String(fileName).replaceAll("\\", "/");
+    const area = file.includes("installed-cashier.spec") || title.includes("1000 cashier orders") ? "N"
+      : file.includes("packaged-smoke.spec") ? "K"
+        : null;
+    if (!area) return;
+    const counts = playwrightCounts.get(area);
+    counts.tests += 1;
+    if (result.status === "expected" || result.status === "passed") counts.passed += 1;
+    else if (result.status === "skipped") counts.skipped += 1;
+    else counts.failed += 1;
+  });
 }
-inferredCounts.set("K", e2eStats);
 
-const executeStatus = (letter) => {
-  if (["L", "X"].includes(letter)) return "NOT RUN";
-  if (letter === "N") return "NOT RUN";
-  if (letter === "V") return "NOT RUN";
-  const value = inferredCounts.get(letter);
-  if (!value) return "NOT RUN";
-  return value.failed === 0 ? "DONE" : "NOT RUN";
+const criticalFiles = [
+  ["Bill math", "src/utils/billMath.js"],
+  ["Print builder", "electron/print-core.cjs"],
+  ["Button flow", "src/utils/buttonFlow.js"],
+  ["Settings migration", "src/utils/billTemplates.js"],
+  ["Host/client sync", "src/utils/networkSync.js"],
+];
+const metric = (counters) => {
+  const total = Object.keys(counters || {}).length;
+  const hit = Object.values(counters || {}).filter((count) => count > 0).length;
+  return { hit, total, percent: total ? hit * 100 / total : 0 };
 };
-
-const areaRows = areaDefinitions.map(([letter, name]) => {
-  const value = inferredCounts.get(letter) || { tests: 0, passed: 0, failed: 0, skipped: 0 };
+const lineMetric = (file) => {
+  const lines = new Map();
+  for (const [statementId, location] of Object.entries(file?.statementMap || {})) {
+    const lineNumber = location.start.line;
+    const statementHit = file.s?.[statementId] > 0;
+    lines.set(lineNumber, (lines.get(lineNumber) ?? true) && statementHit);
+  }
+  return metric(Object.fromEntries(lines));
+};
+const coverage = readJson("coverage/coverage-final.json");
+const coverageByPath = new Map(Object.entries(coverage || {}).map(([fileName, item]) => [
+  normalizeRelativePath(fileName),
+  item,
+]));
+const criticalCoverage = criticalFiles.map(([label, fileName]) => {
+  const file = coverageByPath.get(fileName);
   return {
-    letter,
-    name,
-    tests: value.tests,
-    passed: value.passed,
-    failed: value.failed,
-    skipped: value.skipped,
-    status: executeStatus(letter),
+    label,
+    fileName,
+    line: lineMetric(file),
+    branch: metric(Object.fromEntries(Object.values(file?.b || {}).flatMap((values, index) =>
+      values.map((value, branchIndex) => [`${index}-${branchIndex}`, value])))),
+    statement: metric(file?.s),
+    function: metric(file?.f),
   };
 });
 
-const notRun = areaRows.filter((row) => row.status === "NOT RUN");
-const overall = notRun.length === 0 && areaRows.every((row) => row.failed === 0)
-  ? "PASS"
-  : "INCOMPLETE";
+const mutationSummary = readJson("reports/mutation/summary.json");
+const ownerSignoffs = readJson("OWNER-SIGNOFF.json") || {};
+const ownerSignoffComplete = (letter) => {
+  const signoff = ownerSignoffs[letter];
+  return signoff?.status === "DONE"
+    && typeof signoff.completedBy === "string" && signoff.completedBy.trim().length > 0
+    && typeof signoff.completedAt === "string" && signoff.completedAt.trim().length > 0
+    && typeof signoff.evidence === "string" && signoff.evidence.trim().length > 0;
+};
+const mutationScore = Number(mutationSummary?.mutationScore);
+const mutationSurvivors = mutationSummary?.survivors || [];
+const mutationTargetMetrics = mutationSummary?.targetMetrics || [];
+const mutationTimeouts = mutationSummary?.timeouts || [];
+const survivorExplanationsComplete = mutationSurvivors.every((mutant) =>
+  typeof mutant.explanation === "string" && mutant.explanation.trim().length > 0);
 
-let coverageText = "Coverage was not reported.";
-const criticalCoverage = [];
-try {
-  const coverage = JSON.parse(fs.readFileSync(path.join(root, "coverage", "coverage-final.json"), "utf8"));
-  const totals = { statements: [0, 0], branches: [0, 0], functions: [0, 0] };
-  for (const [fileName, file] of Object.entries(coverage)) {
-    let statements = [0, 0];
-    for (const count of Object.values(file.s || {})) { statements[0] += 1; statements[1] += count > 0 ? 1 : 0; }
-    let branches = [0, 0];
-    for (const counts of Object.values(file.b || {})) {
-      for (const count of counts) { branches[0] += 1; branches[1] += count > 0 ? 1 : 0; }
+const coverageGate = criticalCoverage.length === criticalFiles.length
+  && criticalCoverage.every((file) => file.branch.total > 0 && file.branch.percent >= 90);
+const mutationGate = Number.isFinite(mutationScore)
+  && mutationScore >= 80
+  && mutationSummary?.runtimeError === 0
+  && mutationSummary?.noCoverage === 0
+  && mutationTargetMetrics.length === 5
+  && mutationTargetMetrics.every((target) => target.mutationScore >= 80)
+  && survivorExplanationsComplete
+  && mutationTimeouts.every((mutant) => mutant.explanation?.trim().length > 0);
+const staticAnalysisPassed = readJson("test-results/static-analysis.json")?.passed === true;
+const vCounts = {
+  tests: 3,
+  passed: Number(coverageGate) + Number(mutationGate) + Number(staticAnalysisPassed),
+  failed: Number(!coverageGate) + Number(!mutationGate) + Number(!staticAnalysisPassed),
+  skipped: 0,
+};
+
+const generatedCounts = new Map();
+const generatedDirectory = path.join(resultDirectory, "generated-cases");
+if (fs.existsSync(generatedDirectory)) {
+  for (const fileName of fs.readdirSync(generatedDirectory).filter((name) => name.endsWith(".json"))) {
+    const entry = JSON.parse(fs.readFileSync(path.join(generatedDirectory, fileName), "utf8"));
+    if (!/^[A-Y]$/.test(entry.area) || !Number.isSafeInteger(entry.count) || entry.count < 0) {
+      throw new Error(`Invalid generated-case record: ${fileName}`);
     }
-    let functions = [0, 0];
-    for (const count of Object.values(file.f || {})) { functions[0] += 1; functions[1] += count > 0 ? 1 : 0; }
-    totals.statements[0] += statements[0]; totals.statements[1] += statements[1];
-    totals.branches[0] += branches[0]; totals.branches[1] += branches[1];
-    totals.functions[0] += functions[0]; totals.functions[1] += functions[1];
-    const rel = path.relative(root, fileName).replaceAll("\\", "/");
-    if (/billMath|billTemplates|buttonFlow|networkSync|orderStorage|inventory|print-core|print-spooler/.test(rel)) {
-      const pct = (pair) => pair[0] ? (pair[1] / pair[0] * 100).toFixed(2) : "0.00";
-      criticalCoverage.push(`${rel}: statements ${pct(statements)}%, branches ${pct(branches)}%, functions ${pct(functions)}%, lines ${pct(statements)}%`);
+    generatedCounts.set(entry.area, (generatedCounts.get(entry.area) || 0) + entry.count);
+  }
+}
+const robotResults = readJson("test-results/robot-cashier-result.json");
+if (Number.isSafeInteger(robotResults?.completedTransactions) && robotResults.completedTransactions >= 0) {
+  generatedCounts.set("N", robotResults.completedTransactions);
+}
+
+const rows = areaDefinitions.map(([letter, name, testFiles, fullScopeEvidence]) => {
+  const counts = { tests: 0, passed: 0, failed: 0, skipped: 0 };
+  if (letter === "K" || letter === "N") addCounts(counts, playwrightCounts.get(letter));
+  else if (letter === "V") Object.assign(counts, vCounts);
+  else {
+    for (const fileName of testFiles) {
+      const fileCounts = vitestFiles.get(fileName);
+      if (fileCounts) addCounts(counts, fileCounts);
     }
   }
-  const pct = (pair) => pair[0] ? (pair[1] / pair[0] * 100).toFixed(2) : "0.00";
-  coverageText = `Statements ${pct(totals.statements)}%, branches ${pct(totals.branches)}%, functions ${pct(totals.functions)}%, lines ${pct(totals.statements)}%`;
-} catch {}
+  const ownerRequired = letter === "L" || letter === "X";
+  const evidenceRan = counts.tests > 0 && counts.skipped === 0;
+  const evidencePassed = counts.failed === 0 && evidenceRan;
+  let status = "NOT RUN";
+  if (ownerRequired) status = ownerSignoffComplete(letter) ? "DONE" : "OWNER ACTION REQUIRED";
+  else if (evidencePassed && fullScopeEvidence) status = "DONE";
+  return { letter, name, ...counts, generated: generatedCounts.get(letter) || 0, status, fullScopeEvidence };
+});
 
-const table = areaRows.map((row) => `| ${row.letter}. ${row.name} | ${row.tests} | ${row.passed} | ${row.failed} | ${row.skipped} | ${row.status} |`).join("\n");
-const totalTests = areaRows.reduce((sum, row) => sum + row.tests, 0);
-const totalPassed = areaRows.reduce((sum, row) => sum + row.passed, 0);
-const totalFailed = areaRows.reduce((sum, row) => sum + row.failed, 0);
-const totalSkipped = areaRows.reduce((sum, row) => sum + row.skipped, 0);
+const notDone = rows.filter((row) => row.status !== "DONE" && row.status !== "OWNER ACTION REQUIRED");
+const reportCanPass = notDone.length === 0 && rows.every((row) => row.failed === 0);
+const ownerSignoffsComplete = ownerSignoffComplete("L") && ownerSignoffComplete("X");
+const releaseEligible = reportCanPass && ownerSignoffsComplete;
+const overall = reportCanPass ? "PASS" : "INCOMPLETE";
+const totals = rows.reduce((sum, row) => {
+  sum.tests += row.tests;
+  sum.passed += row.passed;
+  sum.failed += row.failed;
+  sum.skipped += row.skipped;
+  sum.generated += row.generated;
+  return sum;
+}, { tests: 0, passed: 0, failed: 0, skipped: 0, generated: 0 });
+
+const pct = (value) => value.total ? `${value.percent.toFixed(2)}% (${value.hit}/${value.total})` : "NOT MEASURED";
+const areaTable = rows.map((row) =>
+  `| ${row.letter}. ${row.name} | ${row.tests} | ${row.passed} | ${row.failed} | ${row.skipped} | ${row.generated} | ${row.status} |`,
+).join("\n");
+const coverageTable = criticalCoverage.map((file) =>
+  `| ${file.label} | \`${file.fileName}\` | ${pct(file.line)} | ${pct(file.branch)} | ${pct(file.function)} |`,
+).join("\n");
+const mutationTargetTable = mutationTargetMetrics.map((target) =>
+  `| ${target.target} | ${target.sources.map((source) => `\`${source}\``).join(", ")} | ${target.mutationScore.toFixed(2)}% | ${target.killed} | ${target.survived} | ${target.timeout} | ${target.runtimeError} | ${target.noCoverage} |`,
+).join("\n");
+const failedAreas = rows.filter((row) => row.failed > 0);
+const knownNotRun = rows.filter((row) => row.status === "NOT RUN");
+const survivorsText = mutationSurvivors.length
+  ? mutationSurvivors.map((mutant) =>
+    `- ${mutant.target ? `${mutant.target}: ` : ""}\`${mutant.fileName}:${mutant.line}\` — ${mutant.mutator} replacement \`${mutant.replacement}\`; ${mutant.explanation || "UNEXPLAINED SURVIVOR — area V is not complete."}`,
+  ).join("\n")
+  : mutationSummary ? "- No surviving mutants were listed by the Stryker summary."
+    : "- Mutation results are not available.";
 
 const report = `# Tyep POS Test Report
 
 ## Area Results
 
-| Area | Tests | Passed | Failed | Skipped | Status |
-|---|---:|---:|---:|---:|---|
-${table}
+| Area | Tests | Passed | Failed | Skipped | Generated examples / transactions | Status |
+|---|---:|---:|---:|---:|---:|---|
+${areaTable}
 
 **Overall:** ${overall}.
 
-**Totals:** ${totalTests} tests, ${totalPassed} passed, ${totalFailed} failed, ${totalSkipped} skipped.
+**Totals:** ${totals.tests} tests, ${totals.passed} passed, ${totals.failed} failed, ${totals.skipped} skipped; ${totals.generated} recorded generated examples/transactions.
 
-${overall === "INCOMPLETE"
-  ? `**Incomplete areas:** ${notRun.map((row) => `${row.letter} ${row.name}`).join(", ")}.`
-  : "**All areas passed; release remains blocked until the real-hardware checklist is signed.**"}
+**Areas not complete:** ${knownNotRun.length ? knownNotRun.map((row) => `${row.letter} ${row.name}`).join(", ") : "none"}.
 
-## Coverage
+${failedAreas.length ? `**Areas with failures:** ${failedAreas.map((row) => `${row.letter} ${row.name} (${row.failed})`).join(", ")}.` : ""}
 
-${coverageText}
+## Critical-File Coverage
 
-### Critical-file coverage
+| Critical file | Source | Lines | Branches | Functions |
+|---|---|---:|---:|---:|
+${coverageTable}
 
-${criticalCoverage.length ? criticalCoverage.map((line) => `- ${line}`).join("\n") : "- No critical coverage JSON was available."}
+**Area V coverage gate:** ${coverageGate ? "PASS" : "FAIL"} (each listed file must have at least 90% branch coverage).
+**Area V mutation gate:** ${mutationGate ? "PASS" : "FAIL"} (${Number.isFinite(mutationScore) ? `${mutationScore.toFixed(2)}%` : "no score"}; required >= 80%).
+**Per-target mutation results:** ${mutationTargetMetrics.length === 5 ? "all five targets are present" : "incomplete target results"}.
+**Survivor explanation gate:** ${survivorExplanationsComplete ? "PASS" : "FAIL"}.
+**Area V static-analysis gate:** ${staticAnalysisPassed ? "PASS" : "FAIL"} (oxlint must run successfully).
 
-## Real Results
+| Mutation target | Mutated source scope | Score | Killed | Survived | Timed out | Runtime errors | Uncovered |
+|---|---|---:|---:|---:|---:|---:|---:|
+${mutationTargetTable || "| No mutation targets | — | NOT RUN | 0 | 0 | 0 | 0 | 0 |"}
 
-- Vitest unit/integration: ${fast.run.status === 0 ? "passed" : "failed"}.
-- Vitest long: ${longRun.run.status === 0 ? "passed" : "failed"}.
-- Playwright packaged-app smoke: ${e2eStats.failed === 0 && e2eStats.tests > 0 ? "passed" : "failed/not run"} (${e2eStats.passed} passed).
-- Report numbers above are generated from the Vitest JSON and coverage JSON.
-- The Playwright packaged-app smoke test is included separately as area K when run by \`npm run test:e2e\`.
+## Mutation Survivors
 
-## Known Limitations
+${survivorsText}
 
-- L real hardware: not run.
-- N full thousands-of-sessions packaged-app robot: not implemented and run.
-- V mutation score: not run.
-- X live pilot/UAT: not run.
-- K, Q, R, S, W and the remaining production checks require the missing environment, real devices or expanded E2E automation.
+## Mutation Timeouts
 
-## Commands
+${mutationTimeouts.length
+  ? mutationTimeouts.map((mutant) =>
+    `- \`${mutant.fileName}:${mutant.line}\` — ${mutant.mutator} replacement \`${mutant.replacement}\`; ${mutant.explanation || "UNEXPLAINED TIMEOUT — area V is not complete."}`,
+  ).join("\n")
+  : "- No timed-out mutants."}
 
-- \`npm run test:quick\`
-- \`npm run test:all\`
-- \`npm run test:long\`
+## Owner Sign-off
+
+- **L — ${ownerSignoffComplete("L") ? "DONE" : "OWNER ACTION REQUIRED"}:** complete the real HL300 hardware checklist and record the owner, date, and evidence in \`OWNER-SIGNOFF.json\`.
+- **X — ${ownerSignoffComplete("X") ? "DONE" : "OWNER ACTION REQUIRED"}:** complete the pilot/UAT acceptance sheet and record the owner, date, and evidence in \`OWNER-SIGNOFF.json\`.
+- **Release state:** ${releaseEligible ? "OWNER SIGN-OFF COMPLETE; automated release gate may proceed." : "NOT RELEASED until the owner completes L and X and reports the real HL300 result."}
+
+## Evidence Notes
+
+- Vitest row counts are individual test cases read from emitted Vitest JSON files; generated property iterations are counted separately from test cases.
+- K and N counts come from Playwright JSON. K/N are complete only when their actual installed-app specs run and pass.
+- Line coverage uses unique executable source lines identified by Istanbul statement locations; all statements beginning on a line must be hit for that line to count as covered.
+- Stryker's standard mutation score excludes timed-out mutants; each timeout is listed separately with the regression that detects its nontermination.
+- Areas B, C, D, F, G, H, I, J, M, O, P, Q, R, S, T, U, W, and Y currently have model or limited automated evidence only; they remain NOT RUN for the full requested acceptance scope.
+- Mutation and coverage percentages are computed from the checked-in source files and local generated reports, not estimates.
 
 ## Exit Status
 
-${overall === "PASS" ? "PASS - no failures." : "INCOMPLETE - no release."}
+${reportCanPass
+  ? (releaseEligible ? "PASS — automated technical gates and owner sign-offs are complete."
+    : "PASS for automated technical gates only. NOT RELEASED until the owner completes L and X.")
+  : "INCOMPLETE — no release. Do not tag or publish."}
 `;
 
+fs.mkdirSync(resultDirectory, { recursive: true });
 fs.writeFileSync(path.join(root, "TEST-REPORT.md"), report, "utf8");
-if (fast.run.stdout) process.stdout.write(fast.run.stdout);
-if (fast.run.stderr) process.stderr.write(fast.run.stderr);
-process.exit(overall === "PASS" ? (fast.run.status || longRun.run.status || 0) : 1);
+process.stdout.write(report);
+if (failedAreas.length || !mutationGate || !staticAnalysisPassed) process.exitCode = 1;

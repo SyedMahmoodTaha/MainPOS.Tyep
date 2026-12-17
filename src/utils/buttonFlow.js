@@ -5,7 +5,6 @@ export const getButtonFlowAction = ({
     printSucceeded = false,
     printCashierToKitchen = false,
 } = {}) => {
-    if (button === "save") return { print: null, markKotSent: false };
     if (button === "kot") return { print: null, markKotSent: true };
     if (button === "save-and-print") {
         return {

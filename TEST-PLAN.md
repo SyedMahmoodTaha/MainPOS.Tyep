@@ -7,10 +7,11 @@ The release gate protects bill math, printer output, layout migration, Electron 
 ## Commands
 
 - `npm run test:quick`: unit and integration tests.
-- `npm run test:coverage`: unit/integration tests with the 80% coverage gate.
-- `npm run test:e2e`: Electron smoke test using a temporary data folder.
-- `npm run test:long`: slow soak test.
-- `npm run test:all`: lint, build, fast tests, coverage, Electron smoke test, and report.
+- `npm run test:coverage`: unit/integration tests with the 90% branch-coverage gate on each critical file.
+- `npm run test:mutation`: Stryker mutation testing on bill math, print core, button flow, layout migration, and host/client sync (minimum score 80%).
+- `npm run test:e2e`: Electron smoke test; the installed-app cashier robot is enabled only when `TYEP_INSTALLED_EXE` points to the installed Windows executable.
+- `npm run test:long`: extended fake-printer soak test.
+- `npm run test:all`: oxlint, build, unit/integration tests, coverage, Electron smoke, mutation, long suite, and report.
 
 ## Environment
 
@@ -21,8 +22,8 @@ Set `TYEP_USER_DATA` to a temporary folder for isolated tests. Tests must not us
 The release is blocked unless:
 
 - `npm run test:all` has zero failures.
-- `npm run test:long` has zero failures on the same commit.
-- Coverage is at least 80%.
-- The Windows packaged-app smoke test passes.
-- The real-hardware checklist is signed.
-- A data-folder backup exists on both PCs.
+- Each critical source file has at least 90% branch coverage; line and function counts are reported per file.
+- Stryker mutation score is at least 80% overall and for each critical-file target; every survivor has a written explanation.
+- Windows `windows-test-build` passes the test suite, creates a non-publishing NSIS artifact, silently installs it, and passes installed-app K and N.
+- Area L (real HL300 hardware) and area X (pilot/UAT) require owner evidence, signed checklists, and completed entries in `OWNER-SIGNOFF.json`. They cannot be inferred from CI.
+- Do not release until the owner completes L and X and reports the real printer result.

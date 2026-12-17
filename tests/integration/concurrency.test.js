@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { recordGeneratedCases } from "../helpers/record-generated-cases.js";
 
 describe("W concurrency and volume", () => {
   it("simulates 1, 3, 5 and 10 virtual clients for 10000 updates", () => {
@@ -10,5 +11,6 @@ describe("W concurrency and volume", () => {
       }
     }
     expect(seen.size).toBeGreaterThan(10000);
+    recordGeneratedCases("W", "virtual-client-updates", seen.size);
   });
 });

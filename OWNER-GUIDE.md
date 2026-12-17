@@ -2,11 +2,36 @@
 
 ## Back Up Both PCs
 
-1. On the Host PC, press **Windows + R**.
-2. Type `%APPDATA%`, then press **Enter**.
-3. Open `Tyep POS`, copy the whole folder, and save it to a USB drive as `HOST-YYYY-MM-DD`.
-4. Repeat steps 1-3 on the Client PC using the name `CLIENT-YYYY-MM-DD`.
-5. Do not remove or replace these backups until the new build is confirmed.
+Do these steps on the **Host PC and Client PC separately**, before installing:
+
+1. Close Tyep POS and confirm it is no longer running.
+2. Press **Windows + R**, enter `%APPDATA%\Tyep POS`, and press **Enter**.
+3. Go up one folder to `%APPDATA%`.
+4. Copy the entire `Tyep POS` folder to a separate USB drive or other safe location. Name the copy `HOST-YYYY-MM-DD` or `CLIENT-YYYY-MM-DD`.
+5. Confirm the backup contains `tyep.sqlite` and the other files before installing. Do not delete either backup.
+
+## Download and Install a Windows Test Build
+
+Only use an artifact from a successful `windows-test-build` run on the intended branch:
+
+1. Open the repository on GitHub and select **Actions**.
+2. Select **windows-test-build** in the workflow list.
+3. Open the newest successful run for the branch you are testing.
+4. In **Artifacts**, select **Tyep-Setup-test**. GitHub downloads a ZIP file.
+5. Extract the ZIP, then double-click `Tyep Setup 2.3.4.exe` (the version in the filename may differ).
+6. If Windows SmartScreen appears, verify the downloaded file came from this repository's Actions artifact before choosing **More info** and **Run anyway**.
+7. Install on the Host PC first. Do not install on the Client until the Host is confirmed working.
+8. Leave `%APPDATA%\Tyep POS` and the backups untouched. The installer should update the application, not replace the POS data folder.
+9. Open Tyep POS, confirm the existing login and orders, then run the real HL300 checks in [HARDWARE-CHECKLIST.md](./HARDWARE-CHECKLIST.md).
+10. Send the owner the completed checklist, result, and photos of representative receipts. Do not create a release tag before owner acceptance.
+
+## Record Owner Sign-off
+
+After the physical HL300 test and the pilot/UAT are accepted, update `OWNER-SIGNOFF.json`:
+
+1. Change each completed area's `status` to `DONE`.
+2. Fill in `completedBy`, `completedAt` using an ISO date, and `evidence` with the checklist or evidence location.
+3. Keep an area as `OWNER ACTION REQUIRED` until its checks actually pass. The release workflow blocks unless both L and X have complete sign-off records.
 
 ## Run Tests
 
@@ -15,8 +40,8 @@
 3. Run `npm run test:quick`.
 4. Before release, run `npm run test:all`.
 5. Run `npm run test:long`.
-6. A pass means every test has a green result and `TEST-REPORT.md` says `PASS - no failures`.
-7. A fail means stop and do not publish.
+6. `INCOMPLETE` means some acceptance areas have not run. It is not a pass.
+7. Automated CI is not evidence that the HL300 or live pilot passed.
 
 ## Test a Printer
 
@@ -32,9 +57,9 @@
 
 1. Close Tyep on the PC.
 2. Press **Windows + R**, type `%APPDATA%`, and press **Enter**.
-3. Rename the existing `Tyep POS` folder to `Tyep POS - old`.
-4. Copy the backup folder to `%APPDATA%` and rename it exactly `Tyep POS`.
-5. Open Tyep and confirm the orders, users and printer settings.
+3. Rename the current `Tyep POS` folder to `Tyep POS - failed test`.
+4. Copy the matching Host or Client backup into `%APPDATA%` and rename it exactly `Tyep POS`.
+5. Open Tyep and confirm the orders, users, and printer settings.
 
 ## Update
 

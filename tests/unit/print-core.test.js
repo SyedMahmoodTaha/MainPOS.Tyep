@@ -35,4 +35,28 @@ describe("USB raw print core", () => {
   it("accepts Uint-like text in an ESC/POS frame", () => {
     expect(appendRawPrintFinish([0x01, 0x02]).length).toBe(11);
   });
+
+  it("uses alpha compositing and the dark-pixel threshold across the whole raster", () => {
+    const transparentBlack = Buffer.from([0, 0, 0, 0]);
+    expect(isBlankRasterBitmap(transparentBlack, 1)).toBe(true);
+
+    const thresholdGray = Buffer.from([245, 245, 245, 255]);
+    expect(isBlankRasterBitmap(thresholdGray, 1)).toBe(true);
+
+    const lastDarkPixel = Buffer.from([
+      255, 255, 255, 255,
+      255, 255, 255, 255,
+      0, 0, 0, 255,
+    ]);
+    expect(isBlankRasterBitmap(lastDarkPixel, 3)).toBe(false);
+  });
+
+  it("uses the blue channel's luminance weight for blue-only pixels", () => {
+    expect(isBlankRasterBitmap(Buffer.from([0, 0, 255, 255]), 1)).toBe(false);
+  });
+
+  it("rejects rasters with a zero-height or invalid-width geometry", () => {
+    expect(isBlankRasterBitmap(Buffer.alloc(0), 1)).toBe(true);
+    expect(isBlankRasterBitmap(Buffer.alloc(4), Number.MAX_SAFE_INTEGER + 1)).toBe(true);
+  });
 });

@@ -2,6 +2,8 @@
 
 Owner: __________________  PC: __________________  Date: __________________
 
+Backup location: ______________________________  Backup verified: [ ] Yes
+
 ## Printer
 
 - [ ] HL300 prints the logo completely.
@@ -40,3 +42,18 @@ Record notes or photos: __________________________________________________
 
 Final result: **Accepted / Rejected**  
 Signature: __________________
+
+## X — Pilot / UAT Sign-off
+
+Restaurant/site: ______________________________  Pilot dates: ______________
+
+- [ ] Host PC completed normal opening, sales, close, and restart routines.
+- [ ] Cashiers completed representative dine-in, parcel/takeaway, and delivery orders.
+- [ ] Staff confirmed bills, KOTs, tables, totals, discounts, and customer details.
+- [ ] Host/client synchronization and recovery were checked if the Client is used.
+- [ ] No unresolved data loss, duplicate order, printing, or usability issue remains.
+
+Issues and disposition: ___________________________________________________
+
+Pilot result: **Accepted / Rejected**  Owner: ______________________________
+Signature: _________________________________  Date: ______________________
