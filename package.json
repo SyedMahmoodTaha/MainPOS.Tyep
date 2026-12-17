@@ -95,6 +95,7 @@
     ]
   },
   "overrides": {
+    "node-gyp": "^13.2.0",
     "@grpc/grpc-js": "^1.13.5",
     "semver": "^7.8.6",
     "tar": "^8.1.9",
