@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { appendRawPrintFinish } from "../../electron/print-core.cjs";
 
 describe("fake Ethernet printer pipeline", () => {
-  it("records and decodes 100 complete ESC/POS jobs", async () => {
-    for (let index = 0; index < 100; index += 1) {
+  it("records and decodes 3000 complete ESC/POS jobs", async () => {
+    for (let index = 0; index < 3000; index += 1) {
       const server = net.createServer((socket) => {
         const chunks = [];
         socket.on("data", (chunk) => chunks.push(chunk));

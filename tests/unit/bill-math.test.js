@@ -35,4 +35,10 @@ describe("generated bill math", () => {
     const result = calculateBill({ cart: [{ quantity: 1, price: 100 }], discount: 250 });
     expect(result.totalPaise).toBe(0);
   });
+
+  it("rejects non-finite paise values and normalizes negatives", () => {
+    expect(toPaise(Infinity)).toBe(0);
+    expect(toPaise(NaN)).toBe(0);
+    expect(calculateBill({ cart: [{ quantity: -2, price: -10 }], discount: -25 }).subtotalPaise).toBe(0);
+  });
 });

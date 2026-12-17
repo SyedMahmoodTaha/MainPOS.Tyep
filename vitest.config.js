@@ -10,6 +10,7 @@ export default defineConfig({
       include: [
         "src/utils/billMath.js",
         "src/utils/billTemplates.js",
+        "src/utils/buttonFlow.js",
         "electron/print-core.cjs",
       ],
       thresholds: {

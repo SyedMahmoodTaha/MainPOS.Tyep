@@ -6,7 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const net = require("node:net");
 const WebSocket = require("ws");
-const XLSX = require("xlsx");
+const { zipSync, strToU8 } = require("fflate");
 const {
     appendRawPrintFinish,
     isBlankRasterBitmap,
@@ -1040,6 +1040,39 @@ const sendToNetworkPrinter = (printer, receiptBytes) => new Promise((resolve, re
     socket.on("error", (error) => reject(new Error(`Could not connect to printer ${printer.host}:${printer.port || 9100}: ${error.message}`)));
 });
 
+const escapeXml = (value) => String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+
+const createWorksheetXml = (rows) => {
+    const sheetRows = rows.map((row, rowIndex) => {
+        const cells = row.map((value, columnIndex) => {
+            const column = String.fromCharCode(65 + (columnIndex % 26));
+            const reference = `${column}${rowIndex + 1}`;
+            if (typeof value === "number" && Number.isFinite(value)) {
+                return `<c r="${reference}" t="n"><v>${value}</v></c>`;
+            }
+            return `<c r="${reference}" t="inlineStr"><is><t>${escapeXml(value)}</t></is></c>`;
+        }).join("");
+        return `<row r="${rowIndex + 1}">${cells}</row>`;
+    }).join("");
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${sheetRows}</sheetData></worksheet>`;
+};
+
+const createSalesXlsxBuffer = (overviewRows, salesRows) => {
+    const files = {
+        "[Content_Types].xml": `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`,
+        "_rels/.rels": `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+        "xl/workbook.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Overview" sheetId="1" r:id="rId1"/><sheet name="Recent Orders" sheetId="2" r:id="rId2"/></sheets></workbook>`,
+        "xl/_rels/workbook.xml.rels": `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>`,
+        "xl/worksheets/sheet1.xml": createWorksheetXml(overviewRows),
+        "xl/worksheets/sheet2.xml": createWorksheetXml(salesRows),
+    };
+    return Buffer.from(zipSync(Object.fromEntries(Object.entries(files).map(([name, xml]) => [name, strToU8(xml)]))));
+};
+
 const isIpAddress = (value) => /^\d{1,3}(?:\.\d{1,3}){3}$/.test(value);
 
 let syncWebSocketServer = null;
@@ -1759,25 +1792,24 @@ app.whenReady().then(() => {
         requireAuthenticatedUser(event, ["Admin"]);
         try {
             const rows = Array.isArray(payload.orders) ? payload.orders : [];
-            const workbook = XLSX.utils.book_new();
-            const overviewSheet = XLSX.utils.json_to_sheet([
-                { Metric: "Total Revenue", Value: rows.reduce((sum, order) => sum + Number(order.total || 0), 0) },
-                { Metric: "Total Orders", Value: rows.length },
-                { Metric: "Average Order Value", Value: rows.length ? rows.reduce((sum, order) => sum + Number(order.total || 0), 0) / rows.length : 0 },
-            ]);
-            XLSX.utils.book_append_sheet(workbook, overviewSheet, "Overview");
-
-            const salesSheet = XLSX.utils.json_to_sheet(rows.map((order) => ({
-                OrderNumber: order.orderNumber || "",
-                CreatedAt: order.createdAt || "",
-                OrderType: order.orderType || "Walk-in",
-                Table: order.orderDetails?.tableNumber || order.table || "",
-                Status: order.status || "saved",
-                Total: Number(order.total || 0),
-            })));
-            XLSX.utils.book_append_sheet(workbook, salesSheet, "Recent Orders");
-
-            const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
+            const overview = [
+                ["Metric", "Value"],
+                ["Total Revenue", rows.reduce((sum, order) => sum + Number(order.total || 0), 0)],
+                ["Total Orders", rows.length],
+                ["Average Order Value", rows.length ? rows.reduce((sum, order) => sum + Number(order.total || 0), 0) / rows.length : 0],
+            ];
+            const sales = [
+                ["OrderNumber", "CreatedAt", "OrderType", "Table", "Status", "Total"],
+                ...rows.map((order) => [
+                    order.orderNumber || "",
+                    order.createdAt || "",
+                    order.orderType || "Walk-in",
+                    order.orderDetails?.tableNumber || order.table || "",
+                    order.status || "saved",
+                    Number(order.total || 0),
+                ]),
+            ];
+            const buffer = createSalesXlsxBuffer(overview, sales);
             const { canceled, filePath } = await dialog.showSaveDialog({
                 title: "Export sales report",
                 defaultPath: path.join(app.getPath("downloads"), "tyep-sales-report.xlsx"),
