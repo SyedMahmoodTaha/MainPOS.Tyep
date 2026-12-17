@@ -40,7 +40,33 @@ jobs:
       - name: Build Vite app
         run: npm run build
 
+      - name: Packaged-app smoke test
+        env:
+          TYEP_USER_DATA: ${{ runner.temp }}\tyep-smoke-data
+        run: npm run test:e2e
+
+      - name: Run release test suite
+        env:
+          TYEP_USER_DATA: ${{ runner.temp }}\tyep-test-data
+        run: npm run test:all
+
+      - name: Run long soak suite
+        env:
+          TYEP_USER_DATA: ${{ runner.temp }}\tyep-long-data
+        run: npm run test:long
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tyep-test-report
+          path: |
+            TEST-REPORT.md
+            test-results/
+            coverage/
+
       - name: Build and publish Windows installer
+        if: success()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx electron-builder --win nsis --x64 --publish always

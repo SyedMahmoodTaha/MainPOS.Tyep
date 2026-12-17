@@ -12,7 +12,9 @@ const defaultCatalog = {
 };
 
 const getDataDirectory = (app) => {
-    const sharedDir = path.join(app.getPath("appData"), "Tyep POS");
+    const sharedDir = process.env.TYEP_USER_DATA
+        ? path.resolve(process.env.TYEP_USER_DATA)
+        : path.join(app.getPath("appData"), "Tyep POS");
     const originalUserData = app.getPath("userData");
 
     fs.mkdirSync(sharedDir, { recursive: true });

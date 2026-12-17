@@ -8,6 +8,7 @@ import { appendOrder, getNextBillNumber, getNextTokenNumber, printOrder, readOrd
 import { readCatalog, readCatalogAsync, readTables, readTablesAsync } from "../utils/catalog";
 import { getCustomerByPhone, getCustomerId, normalizeCustomerPhone } from "../utils/customers";
 import { createDeliveryDispatch, getFrequentlyUsedItems, ORDER_SCHEMA_VERSION } from "../utils/orderModel";
+import { calculateBill, toPaise } from "../utils/billMath";
 const orderCharges = { Parcel: "", Takeaway: "", Delivery: "" };
 
 const formatCurrency = (amount) => new Intl.NumberFormat("en-IN", {
@@ -16,7 +17,6 @@ const formatCurrency = (amount) => new Intl.NumberFormat("en-IN", {
     maximumFractionDigits: 2,
 }).format(amount);
 
-const toPaise = (value) => Math.round((Number(value) || 0) * 100);
 
 const getEditDistance = (left, right) => {
     let previousRow = Array.from({ length: right.length + 1 }, (_, index) => index);
@@ -344,14 +344,19 @@ const NewOrder = () => {
             .filter((item) => item.quantity > 0));
     };
 
-    const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+    const charge = Number.parseFloat(charges[orderType]) || 0;
+    const bill = calculateBill({
+        cart,
+        deliveryCharge: orderType === "Delivery" ? charge : 0,
+        parcelCharge: orderType === "Parcel" || orderType === "Takeaway" ? charge : 0,
+    });
+    const subtotal = bill.subtotal;
     const selectedQuantityByProduct = cart.reduce((quantities, item) => {
         const productId = getCartProductId(item);
         if (productId) quantities.set(productId, (quantities.get(productId) || 0) + Number(item.quantity || 0));
         return quantities;
     }, new Map());
-    const charge = Number.parseFloat(charges[orderType]) || 0;
-    const total = subtotal + charge;
+    const total = bill.total;
     const visibleItems = selectedCategory === "Favourites"
         ? menuItems.filter((item) => item.favorite)
         : selectedCategory === "Frequently Used"

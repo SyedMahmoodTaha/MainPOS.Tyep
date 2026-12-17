@@ -11,8 +11,8 @@ const {
     appendRawPrintFinish,
     isBlankRasterBitmap,
     normalizePrintMethod,
-    sendRawToWindowsPrinter,
 } = require("./print-core.cjs");
+const { sendRawToWindowsPrinter } = require("./print-spooler.cjs");
 const {
     initializeDatabase,
     defaultCatalog,
@@ -62,7 +62,9 @@ const passwordMatches = (password, account) => {
     return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
 };
 
-const sharedUserDataDir = path.join(app.getPath("appData"), "Tyep POS");
+const sharedUserDataDir = process.env.TYEP_USER_DATA
+    ? path.resolve(process.env.TYEP_USER_DATA)
+    : path.join(app.getPath("appData"), "Tyep POS");
 fs.mkdirSync(sharedUserDataDir, { recursive: true });
 if (app.getPath("userData") !== sharedUserDataDir) app.setPath("userData", sharedUserDataDir);
 
@@ -451,8 +453,8 @@ const normalizeBillTemplates = (value) => {
         }
         if (normalized.layout === "lassi-shop") {
             const legacyPadding = normalizePaddingMm(saved.horizontalPaddingMm, 4);
-            normalized.leftPaddingMm = normalizePaddingMm(saved.leftPaddingMm, Math.max(4, legacyPadding));
-            normalized.rightPaddingMm = normalizePaddingMm(saved.rightPaddingMm, Math.max(4, legacyPadding));
+            normalized.leftPaddingMm = Math.max(4, normalizePaddingMm(saved.leftPaddingMm, Math.max(4, legacyPadding)));
+            normalized.rightPaddingMm = Math.max(4, normalizePaddingMm(saved.rightPaddingMm, Math.max(4, legacyPadding)));
             normalized.horizontalPaddingMm = (normalized.leftPaddingMm + normalized.rightPaddingMm) / 2;
             normalized.topPaddingMm = normalizePaddingMm(saved.topPaddingMm, 3);
             normalized.bottomPaddingMm = normalizePaddingMm(saved.bottomPaddingMm, 8);

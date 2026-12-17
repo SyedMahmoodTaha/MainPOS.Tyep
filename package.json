@@ -13,7 +13,13 @@
     "desktop:win": "npm run build && electron-builder --win dir --x64 && node -e \"const fs=require('node:fs'); const cp=require('node:child_process'); const exe='release/win-unpacked/Tyep.exe'; if (!fs.existsSync(exe)) { console.error('Windows app executable not found in release/win-unpacked/.'); process.exit(1); } console.log('Launching:', exe); cp.spawn(exe,{stdio:'inherit',shell:false});\"",
     "dist": "npm run build && electron-builder --win nsis --x64 --publish never",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:quick": "vitest run tests/unit tests/integration",
+    "test:all": "npm run lint && npm run build && npm run test:quick && npm run test:coverage && npm run test:e2e && npm run test:report",
+    "test:long": "vitest run tests/long",
+    "test:e2e": "playwright test",
+    "test:coverage": "vitest run tests/unit tests/integration --coverage",
+    "test:report": "node scripts/generate-test-report.cjs"
   },
   "dependencies": {
     "better-sqlite3": "^13.0.3",
@@ -27,6 +33,7 @@
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
     "@vitejs/plugin-react": "^6.1.0",

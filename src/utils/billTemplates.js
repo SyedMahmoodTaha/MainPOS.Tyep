@@ -51,7 +51,12 @@ export const DEFAULT_FIELD_LABELS = {
 const allFields = BILL_FIELD_DEFINITIONS.reduce((fields, field) => ({ ...fields, [field.key]: true }), {});
 const defaultFieldOrder = BILL_FIELD_DEFINITIONS.map((field) => field.key);
 const customElementTypes = new Set(["field", "text", "divider", "logo"]);
-const clampPaddingMm = (value, fallback) => Math.min(10, Math.max(0, Number(value ?? fallback)));
+const clampPaddingMm = (value, fallback) => {
+    const number = Number(value);
+    if (Number.isFinite(number)) return Math.min(10, Math.max(0, number));
+    const safeFallback = Number(fallback);
+    return Math.min(10, Math.max(0, Number.isFinite(safeFallback) ? safeFallback : 0));
+};
 
 const normalizeLegacyFssaiNumber = (value) => {
     const text = String(value || "").trim();
@@ -203,8 +208,8 @@ export const normalizeBillTemplate = (template, fallback = defaultBillTemplates[
     }
     if (normalized.layout === "lassi-shop") {
         const legacyPadding = clampPaddingMm(template?.horizontalPaddingMm, 4);
-        normalized.leftPaddingMm = clampPaddingMm(template?.leftPaddingMm, Math.max(4, legacyPadding));
-        normalized.rightPaddingMm = clampPaddingMm(template?.rightPaddingMm, Math.max(4, legacyPadding));
+        normalized.leftPaddingMm = Math.max(4, clampPaddingMm(template?.leftPaddingMm, Math.max(4, legacyPadding)));
+        normalized.rightPaddingMm = Math.max(4, clampPaddingMm(template?.rightPaddingMm, Math.max(4, legacyPadding)));
         normalized.horizontalPaddingMm = (normalized.leftPaddingMm + normalized.rightPaddingMm) / 2;
         normalized.topPaddingMm = clampPaddingMm(template?.topPaddingMm, 3);
         normalized.bottomPaddingMm = clampPaddingMm(template?.bottomPaddingMm, 8);

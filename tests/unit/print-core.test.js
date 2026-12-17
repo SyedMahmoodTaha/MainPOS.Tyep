@@ -25,4 +25,14 @@ describe("USB raw print core", () => {
     expect(normalizePrintMethod("windows")).toBe("windows");
     expect(normalizePrintMethod()).toBe("direct");
   });
+
+  it("rejects invalid and blank raster sizes", () => {
+    expect(isBlankRasterBitmap(null, 576)).toBe(true);
+    expect(isBlankRasterBitmap(Buffer.alloc(4), 0)).toBe(true);
+    expect(isBlankRasterBitmap(Buffer.alloc(576 * 4), 576)).toBe(true);
+  });
+
+  it("accepts Uint-like text in an ESC/POS frame", () => {
+    expect(appendRawPrintFinish([0x01, 0x02]).length).toBe(11);
+  });
 });

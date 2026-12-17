@@ -11,3 +11,6 @@ dist/
 *.db
 /PFLTB
 Menu.csv
+coverage/
+test-results/
+playwright-report/
