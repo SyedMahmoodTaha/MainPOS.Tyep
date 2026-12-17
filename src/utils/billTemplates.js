@@ -187,19 +187,6 @@ export const defaultBillTemplates = [
         dividers: [{ id: "kot-customer", label: "" }, { id: "kot-items", label: "" }, { id: "kot-notes", label: "" }],
         fieldLabels: { dateTime: "", billNumber: "KOT -", billType: "", customerName: "Name", businessName: "Biller", tableNumber: "Table No", item: "Item", quantity: "Qty.", note: "Customer Notes" },
     }),
-    createBillTemplate({
-        id: "minimal",
-        name: "Minimal receipt",
-        layout: "minimal",
-        fields: { logo: false, address: false, note: false, footer: false },
-    }),
-    createBillTemplate({
-        id: "customer",
-        name: "Customer details",
-        layout: "customer",
-        headerText: "Freshly prepared for you",
-        fields: { logo: true, customerName: true, phone: true, address: true, note: true },
-    }),
 ];
 
 export const normalizeBillTemplate = (template, fallback = defaultBillTemplates[0]) => {
@@ -279,15 +266,32 @@ const migrateKotDefaults = (template) => {
 };
 
 export const normalizeBillTemplates = (templates) => {
-    if (!Array.isArray(templates) || templates.length === 0) return defaultBillTemplates;
-    return templates.map((template) => {
+    if (!Array.isArray(templates) || templates.length === 0) return defaultBillTemplates.map((template) => normalizeBillTemplate(template));
+    let cashierTemplate = null;
+    let kotTemplate = null;
+    for (const template of templates) {
+        if (!template || typeof template !== "object") continue;
         const isLegacyKot = template?.id === "kitchen-compact" && Number(template.kotTemplateVersion) < 3;
         const hasSavedWidth = Number(template?.paperWidthVersion) >= 1;
         const migrated = isLegacyKot
             ? migrateKotDefaults(template)
             : { ...template, paperWidth: hasSavedWidth ? template.paperWidth : 80, paperWidthVersion: 1 };
-        return normalizeBillTemplate(migrated);
-    });
+        const normalized = normalizeBillTemplate(migrated);
+        if (!cashierTemplate && (normalized.layout === "lassi-shop" || normalized.id === "classic")) {
+            normalized.id = "classic";
+            normalized.layout = "lassi-shop";
+            cashierTemplate = normalized;
+        }
+        if (!kotTemplate && (normalized.layout === "kot" || normalized.id === "kitchen-compact")) {
+            normalized.id = "kitchen-compact";
+            normalized.layout = "kot";
+            kotTemplate = normalized;
+        }
+    }
+    return [
+        cashierTemplate || normalizeBillTemplate(defaultBillTemplates[0]),
+        kotTemplate || normalizeBillTemplate(defaultBillTemplates[1]),
+    ];
 };
 
 export const readLocalBillTemplates = () => {

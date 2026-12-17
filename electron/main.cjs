@@ -387,8 +387,6 @@ const normalizePaddingMm = (value, fallback) => Math.min(10, Math.max(0, Number(
 const defaultBillTemplates = [
     { id: "classic", name: "Photo-style cashier bill", layout: "lassi-shop", paperWidth: 80, alignment: "center", horizontalPaddingMm: 4, leftPaddingMm: 4, rightPaddingMm: 4, topPaddingMm: 3, bottomPaddingMm: 8, businessName: "Lassi Shop", tagline: "Chill the Desi Way!", headerPhoneNumber: "9611648843", fssaiNumber: "", fssaiText: "", footerPhone: "9611648843", companyName: "Yusmira Enterprises", gstNumber: "", footerText: "Thank You & Visit Again", headerText: "", fields: defaultReceiptOptions },
     { id: "kitchen-compact", kotTemplateVersion: 3, paperWidthVersion: 1, name: "Kitchen KOT 80mm", layout: "kot", paperWidth: 80, alignment: "center", dividerStyle: "dotted", fontFamily: "verdana", fontSize: 14, titleSize: 16, businessNameSize: 14, horizontalPaddingMm: 8, kotBottomFeedLines: 2, contentPadding: 12, rowSpacing: 4, cellPadding: 4, itemNameWidth: 54, quantityWidth: 16, thermalRightMargin: 3, totalSize: 17, businessName: "Lassi Shop", tagline: "", fssaiNumber: "", fssaiText: "", gstNumber: "", companyName: "", footerPhone: "", footerText: "", headerText: "", fields: { ...defaultReceiptOptions, logo: false, customerName: true, phone: false, address: false, deliveryCharges: false, parcelCharges: false, subtotal: false, itemPrice: false, total: false, discount: false, footer: false, dateTime: true, billNumber: true, billType: true, cashierName: false, tableNumber: true, businessName: true, tagline: false, fssai: false, gst: false, companyName: false, footerPhone: false }, fieldOrder: ["dateTime", "billNumber", "billType", "divider:kot-customer", "customerName", "tableNumber", "businessName", "divider:kot-items", "items", "divider:kot-notes", "note"], dividers: [{ id: "kot-customer", label: "" }, { id: "kot-items", label: "" }, { id: "kot-notes", label: "" }], fieldLabels: { dateTime: "", billNumber: "KOT -", billType: "", customerName: "Name", businessName: "Biller", tableNumber: "Table No", item: "Item", quantity: "Qty.", note: "Customer Notes" } },
-    { id: "minimal", name: "Minimal receipt", layout: "minimal", paperWidth: 80, alignment: "center", businessName: "Lassi Shop", footerText: "Thank you for visiting us", headerText: "", fields: { ...defaultReceiptOptions, logo: false, address: false, note: false, footer: false } },
-    { id: "customer", name: "Customer details", layout: "customer", paperWidth: 80, alignment: "center", businessName: "Lassi Shop", footerText: "Thank you for visiting us", headerText: "Freshly prepared for you", fields: defaultReceiptOptions },
 ];
 
 const normalizeReceiptOptions = (value = {}) => ({
@@ -461,10 +459,20 @@ const normalizeBillTemplates = (value) => {
         }
         return normalized;
     });
-    if (!templates.some((template) => template.id === "kitchen-compact")) {
-        templates.push(defaultBillTemplates.find((template) => template.id === "kitchen-compact"));
+    const cashierTemplate = templates.find((template) => template.layout === "lassi-shop" || template.id === "classic");
+    const kotTemplate = templates.find((template) => template.layout === "kot" || template.id === "kitchen-compact");
+    if (cashierTemplate) {
+        cashierTemplate.id = "classic";
+        cashierTemplate.layout = "lassi-shop";
     }
-    return templates;
+    if (kotTemplate) {
+        kotTemplate.id = "kitchen-compact";
+        kotTemplate.layout = "kot";
+    }
+    return [
+        cashierTemplate || defaultBillTemplates[0],
+        kotTemplate || defaultBillTemplates[1],
+    ];
 };
 
 const createEscPosLogo = (template) => {
@@ -660,13 +668,21 @@ const renderCashierHtmlToEscPos = async (html, paperWidth, pageWidthMm, hasBotto
 const readPrinterSettings = () => {
     try {
         const saved = JSON.parse(fs.readFileSync(settingsPath(), "utf8"));
+        const rawSelectedIds = saved?.selectedBillTemplateIds || {
+            kitchen: saved?.selectedBillTemplateId === "kitchen-compact" ? "kitchen-compact" : "kitchen-compact",
+            cashier: saved?.selectedBillTemplateId === "kitchen-compact" ? "classic" : (saved?.selectedBillTemplateId || "classic"),
+        };
+        const selectedBillTemplateIds = {
+            kitchen: rawSelectedIds.kitchen === "kitchen-compact" ? "kitchen-compact" : "kitchen-compact",
+            cashier: rawSelectedIds.cashier === "classic" ? "classic" : "classic",
+        };
         return {
             kitchen: normalizePrinterSetting(saved?.kitchen),
             cashier: normalizePrinterSetting(saved?.cashier),
             receiptOptions: normalizeReceiptOptions(saved?.receiptOptions || saved?.options),
             billTemplates: normalizeBillTemplates(saved?.billTemplates),
-            selectedBillTemplateId: saved?.selectedBillTemplateId || "classic",
-            selectedBillTemplateIds: saved?.selectedBillTemplateIds || { kitchen: "kitchen-compact", cashier: "classic" },
+            selectedBillTemplateId: "classic",
+            selectedBillTemplateIds,
             printCashierToKitchen: saved?.printCashierToKitchen === true,
             printMethod: normalizePrintMethod(saved?.printMethod),
         };
@@ -694,13 +710,17 @@ const resolvePrinterSetting = async (event, destination) => {
 
 const writePrinterSettings = (settings) => {
     const current = readPrinterSettings();
+    const rawSelectedIds = settings?.selectedBillTemplateIds || current.selectedBillTemplateIds;
     const normalized = {
         kitchen: normalizePrinterSetting(settings?.kitchen),
         cashier: normalizePrinterSetting(settings?.cashier),
         receiptOptions: normalizeReceiptOptions(settings?.receiptOptions || settings?.options),
         billTemplates: normalizeBillTemplates(settings?.billTemplates || current.billTemplates),
-        selectedBillTemplateId: settings?.selectedBillTemplateId || current.selectedBillTemplateId || "classic",
-        selectedBillTemplateIds: settings?.selectedBillTemplateIds || current.selectedBillTemplateIds || { kitchen: "kitchen-compact", cashier: "classic" },
+        selectedBillTemplateId: "classic",
+        selectedBillTemplateIds: {
+            kitchen: "kitchen-compact",
+            cashier: rawSelectedIds?.cashier === "classic" ? "classic" : "classic",
+        },
         printCashierToKitchen: settings?.printCashierToKitchen ?? current.printCashierToKitchen ?? false,
         printMethod: normalizePrintMethod(settings?.printMethod ?? current.printMethod),
     };
