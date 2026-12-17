@@ -43,7 +43,7 @@ const defaultReceiptOptions = {
 export const readWebPrinterSettings = () => {
     try {
         const raw = localStorage.getItem(WEB_PRINTER_SETTINGS_KEY);
-        if (!raw) return { kitchen: "", cashier: "", receiptOptions: defaultReceiptOptions, billTemplates: defaultBillTemplates, selectedBillTemplateId: "classic", selectedBillTemplateIds: { kitchen: "kitchen-compact", cashier: "classic" }, printCashierToKitchen: false };
+        if (!raw)         return { kitchen: "", cashier: "", receiptOptions: defaultReceiptOptions, billTemplates: defaultBillTemplates, selectedBillTemplateId: "classic", selectedBillTemplateIds: { kitchen: "kitchen-compact", cashier: "classic" }, printCashierToKitchen: false, printMethod: "direct" };
         const parsed = JSON.parse(raw);
         return {
             kitchen: parsed?.kitchen || "",
@@ -53,9 +53,10 @@ export const readWebPrinterSettings = () => {
             selectedBillTemplateId: parsed?.selectedBillTemplateId || "classic",
             selectedBillTemplateIds: parsed?.selectedBillTemplateIds || { kitchen: "kitchen-compact", cashier: "classic" },
             printCashierToKitchen: Boolean(parsed?.printCashierToKitchen),
+            printMethod: parsed?.printMethod === "windows" ? "windows" : "direct",
         };
     } catch {
-        return { kitchen: "", cashier: "", receiptOptions: defaultReceiptOptions, billTemplates: defaultBillTemplates, selectedBillTemplateId: "classic", selectedBillTemplateIds: { kitchen: "kitchen-compact", cashier: "classic" }, printCashierToKitchen: false };
+        return { kitchen: "", cashier: "", receiptOptions: defaultReceiptOptions, billTemplates: defaultBillTemplates, selectedBillTemplateId: "classic", selectedBillTemplateIds: { kitchen: "kitchen-compact", cashier: "classic" }, printCashierToKitchen: false, printMethod: "direct" };
     }
 };
 
@@ -68,6 +69,7 @@ export const saveWebPrinterSettings = (settings = {}) => {
         selectedBillTemplateId: settings?.selectedBillTemplateId || "classic",
         selectedBillTemplateIds: settings?.selectedBillTemplateIds || { kitchen: "kitchen-compact", cashier: "classic" },
         printCashierToKitchen: Boolean(settings?.printCashierToKitchen),
+        printMethod: settings?.printMethod === "windows" ? "windows" : "direct",
     };
     localStorage.setItem(WEB_PRINTER_SETTINGS_KEY, JSON.stringify(next));
     return next;

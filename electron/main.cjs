@@ -8,6 +8,12 @@ const net = require("node:net");
 const WebSocket = require("ws");
 const XLSX = require("xlsx");
 const {
+    appendRawPrintFinish,
+    isBlankRasterBitmap,
+    normalizePrintMethod,
+    sendRawToWindowsPrinter,
+} = require("./print-core.cjs");
+const {
     initializeDatabase,
     defaultCatalog,
     getDatabaseSnapshot,
@@ -508,7 +514,16 @@ const embedDefaultReceiptLogo = (html) => {
     return html.replace(imageMarkup, imageMarkup.replace(source, image.toDataURL()));
 };
 
-const renderCashierHtmlToEscPos = async (html, paperWidth, pageWidthMm, hasBottomFeedSpace) => {
+const appendPrinterLog = (entry) => {
+    const line = `${new Date().toISOString()} ${entry}\n`;
+    try {
+        fs.appendFileSync(path.join(app.getPath("userData"), "printer.log"), line, "utf8");
+    } catch (error) {
+        console.error("Could not write printer.log:", error.message);
+    }
+};
+
+const renderCashierHtmlToEscPos = async (html, paperWidth, pageWidthMm, hasBottomFeedSpace, captureName = "", includeFinish = true) => {
     const rollWidth = Number(paperWidth) === 58 ? 58 : 80;
     const printableWidthMm = rollWidth === 58 ? 48 : 72;
     const pageWidth = Number(pageWidthMm) || (rollWidth === 58 ? 58 : 80);
@@ -563,12 +578,27 @@ const renderCashierHtmlToEscPos = async (html, paperWidth, pageWidthMm, hasBotto
             height: pageHeight,
         });
         if (capturedImage.isEmpty()) throw new Error("Could not capture the cashier bill image.");
+        if (captureName) {
+            try {
+                const captureDirectory = path.join(app.getPath("userData"), "print-captures");
+                fs.mkdirSync(captureDirectory, { recursive: true });
+                fs.writeFileSync(
+                    path.join(captureDirectory, `${new Date().toISOString().replace(/[:.]/g, "-")}-${captureName}.png`),
+                    capturedImage.toPNG(),
+                );
+            } catch (error) {
+                console.error("Could not save the printer proof PNG:", error.message);
+            }
+        }
 
         const resizedImage = capturedImage.resize({ width: printerWidth, quality: "best" });
         const { width, height } = resizedImage.getSize();
         const bitmap = resizedImage.toBitmap();
         if (width !== printerWidth || height <= 0 || bitmap.length < width * height * 4) {
             throw new Error("Could not convert the cashier bill to the printer's image format.");
+        }
+        if (isBlankRasterBitmap(bitmap, printerWidth)) {
+            throw new Error("The rendered bill is blank. It was not sent to the printer.");
         }
 
         const bytesPerRow = Math.ceil(width / 8);
@@ -615,8 +645,12 @@ const renderCashierHtmlToEscPos = async (html, paperWidth, pageWidthMm, hasBotto
         return Buffer.concat([
             Buffer.from([0x1b, 0x40]),
             ...strips,
-            ...(hasBottomFeedSpace ? [] : [Buffer.from([0x1b, 0x64, 0x03])]),
-            Buffer.from([0x1d, 0x56, 0x00]),
+            ...(includeFinish
+                ? [
+                    ...(hasBottomFeedSpace ? [] : [Buffer.from([0x1b, 0x64, 0x03])]),
+                    Buffer.from([0x1d, 0x56, 0x00]),
+                ]
+                : []),
         ]);
     } finally {
         if (!printWindow.isDestroyed()) printWindow.close();
@@ -634,6 +668,7 @@ const readPrinterSettings = () => {
             selectedBillTemplateId: saved?.selectedBillTemplateId || "classic",
             selectedBillTemplateIds: saved?.selectedBillTemplateIds || { kitchen: "kitchen-compact", cashier: "classic" },
             printCashierToKitchen: saved?.printCashierToKitchen === true,
+            printMethod: normalizePrintMethod(saved?.printMethod),
         };
     } catch {
         return {
@@ -644,6 +679,7 @@ const readPrinterSettings = () => {
             selectedBillTemplateId: "classic",
             selectedBillTemplateIds: { kitchen: "kitchen-compact", cashier: "classic" },
             printCashierToKitchen: false,
+            printMethod: "direct",
         };
     }
 };
@@ -653,16 +689,7 @@ const resolvePrinterSetting = async (event, destination) => {
     if (configured && (typeof configured === "string" ? configured.trim() : configured.host)) {
         return configured;
     }
-    if (!event?.sender?.getPrintersAsync) {
-        throw new Error(`No ${destination} printer is selected, and Windows could not find a default printer. Choose one in Printer Settings.`);
-    }
-    const printers = await event.sender.getPrintersAsync();
-    const defaultPrinter = printers.find((candidate) => candidate.isDefault);
-    const defaultPrinterName = defaultPrinter?.name || defaultPrinter?.displayName || "";
-    if (!defaultPrinterName) {
-        throw new Error(`No ${destination} printer is selected, and Windows has no default printer. Choose one in Printer Settings.`);
-    }
-    return defaultPrinterName;
+    throw new Error(`No bill printer chosen. Select the ${destination} printer and press Save.`);
 };
 
 const writePrinterSettings = (settings) => {
@@ -675,6 +702,7 @@ const writePrinterSettings = (settings) => {
         selectedBillTemplateId: settings?.selectedBillTemplateId || current.selectedBillTemplateId || "classic",
         selectedBillTemplateIds: settings?.selectedBillTemplateIds || current.selectedBillTemplateIds || { kitchen: "kitchen-compact", cashier: "classic" },
         printCashierToKitchen: settings?.printCashierToKitchen ?? current.printCashierToKitchen ?? false,
+        printMethod: normalizePrintMethod(settings?.printMethod ?? current.printMethod),
     };
     fs.writeFileSync(settingsPath(), JSON.stringify(normalized, null, 2));
     return normalized;
@@ -1074,6 +1102,7 @@ const createSyncSnapshot = (ackUpdateId = "") => {
             selectedBillTemplateId: printerSettings.selectedBillTemplateId,
             selectedBillTemplateIds: printerSettings.selectedBillTemplateIds,
             printCashierToKitchen: printerSettings.printCashierToKitchen,
+            printMethod: printerSettings.printMethod,
         },
     };
 };
@@ -1119,6 +1148,7 @@ const applySyncSnapshot = (snapshot) => {
         ...snapshot.printerSettings,
         kitchen: localPrinterSettings.kitchen,
         cashier: localPrinterSettings.cashier,
+        printMethod: localPrinterSettings.printMethod,
     });
     return createSyncSnapshot();
 };
@@ -1367,6 +1397,7 @@ const printOrder = async (event, payload = {}) => {
                 paperWidth || selectedTemplate.paperWidth,
                 usesCashierReceiptLayout && Number(paperWidth || selectedTemplate.paperWidth) !== 58 ? 79 : Number(paperWidth || selectedTemplate.paperWidth),
                 usesCashierReceiptLayout,
+                `${layoutDestination}-ethernet`,
             )
             : createEscPosReceipt(order, destination, selectedTemplate);
         return sendToNetworkPrinter(networkPrinter, receiptBytes);
@@ -1375,6 +1406,37 @@ const printOrder = async (event, payload = {}) => {
     let deviceName = typeof printer === "string" ? printer.trim() : "";
     if (!deviceName) {
         throw new Error(`No ${destination} printer is available. Connect a printer or choose one in Printer Settings.`);
+    }
+
+    if (savedSettings.printMethod !== "windows") {
+        try {
+            let receiptBytes;
+            if (layoutDestination === "cashier") {
+                const rasterBytes = await renderCashierHtmlToEscPos(
+                    printHtml,
+                    paperWidth || selectedTemplate.paperWidth,
+                    usesCashierReceiptLayout && Number(paperWidth || selectedTemplate.paperWidth) !== 58 ? 79 : Number(paperWidth || selectedTemplate.paperWidth),
+                    usesCashierReceiptLayout,
+                    `${layoutDestination}-direct`,
+                    false,
+                );
+                receiptBytes = appendRawPrintFinish(rasterBytes.subarray(2));
+            } else {
+                const textBytes = createEscPosReceipt(order, destination, selectedTemplate);
+                const cutIndex = textBytes.lastIndexOf(Buffer.from([0x1d, 0x56, 0x00]));
+                const coreBytes = cutIndex >= 0 ? textBytes.subarray(2, cutIndex) : textBytes.subarray(2);
+                receiptBytes = appendRawPrintFinish(coreBytes);
+            }
+            appendPrinterLog(`DIRECT printer="${deviceName}" destination=${layoutDestination} bytes=${receiptBytes.length} status=writing`);
+            const result = await sendRawToWindowsPrinter(deviceName, receiptBytes);
+            appendPrinterLog(`DIRECT printer="${deviceName}" destination=${layoutDestination} bytes=${receiptBytes.length} status=success`);
+            return result;
+        } catch (error) {
+            appendPrinterLog(`DIRECT printer="${deviceName}" destination=${layoutDestination} status=failed reason=${error.message}`);
+            throw error instanceof Error
+                ? error
+                : new Error(`Could not print directly to "${deviceName}". ${String(error)}`);
+        }
     }
 
     const widthMm = Number(paperWidth) === 58 ? 58 : usesCashierReceiptLayout ? 79 : 80;
@@ -1422,6 +1484,24 @@ const printOrder = async (event, payload = {}) => {
         if (!Number.isFinite(pageHeightPx) || pageHeightPx <= 0) {
             throw new Error("Could not measure the bill. It was not printed.");
         }
+        printWindow.setContentSize(
+            Math.round((widthMm / 25.4) * 96),
+            Math.max(pageHeightPx, 300),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        try {
+            const proof = await printWindow.webContents.capturePage();
+            if (!proof.isEmpty()) {
+                const captureDirectory = path.join(app.getPath("userData"), "print-captures");
+                fs.mkdirSync(captureDirectory, { recursive: true });
+                fs.writeFileSync(
+                    path.join(captureDirectory, `${new Date().toISOString().replace(/[:.]/g, "-")}-${layoutDestination}-windows-driver.png`),
+                    proof.toPNG(),
+                );
+            }
+        } catch (error) {
+            console.error("Could not save the Windows-driver proof PNG:", error.message);
+        }
         const pageWidthMicrons = widthMm * 1000;
         const pageHeightMicrons = Math.max(30000, Math.ceil((pageHeightPx * 25400) / 96) + 2000);
         console.info(`Printing ${destination} bill to "${deviceName}": measured ${pageHeightPx}px; page ${pageWidthMicrons}x${pageHeightMicrons} microns.`);
@@ -1434,9 +1514,11 @@ const printOrder = async (event, payload = {}) => {
         return await new Promise((resolve, reject) => {
             printWindow.webContents.print(printOptions, (success, failureReason) => {
                 if (!success) {
+                    appendPrinterLog(`WINDOWS_DRIVER printer="${deviceName}" pageWidthMicrons=${pageWidthMicrons} pageHeightMicrons=${pageHeightMicrons} status=failed reason=${failureReason || "unknown"}`);
                     reject(new Error(failureReason || `Could not print to "${deviceName}". Check the printer and its paper-size settings.`));
                     return;
                 }
+                appendPrinterLog(`WINDOWS_DRIVER printer="${deviceName}" pageWidthMicrons=${pageWidthMicrons} pageHeightMicrons=${pageHeightMicrons} status=success`);
                 resolve({ printer: deviceName });
             });
         });
@@ -1635,7 +1717,7 @@ app.whenReady().then(() => {
     });
     ipcMain.handle("tyep:get-printer-settings", () => {
         const saved = readPrinterSettings();
-        return { kitchen: saved.kitchen, cashier: saved.cashier, receiptOptions: saved.receiptOptions, billTemplates: saved.billTemplates, selectedBillTemplateId: saved.selectedBillTemplateId, selectedBillTemplateIds: saved.selectedBillTemplateIds, printCashierToKitchen: saved.printCashierToKitchen };
+        return { kitchen: saved.kitchen, cashier: saved.cashier, receiptOptions: saved.receiptOptions, billTemplates: saved.billTemplates, selectedBillTemplateId: saved.selectedBillTemplateId, selectedBillTemplateIds: saved.selectedBillTemplateIds, printCashierToKitchen: saved.printCashierToKitchen, printMethod: saved.printMethod };
     });
     ipcMain.handle("tyep:set-printer-settings", (event, settings) => {
         const saved = writePrinterSettings({
@@ -1646,6 +1728,7 @@ app.whenReady().then(() => {
             selectedBillTemplateId: settings?.selectedBillTemplateId,
             selectedBillTemplateIds: settings?.selectedBillTemplateIds,
             printCashierToKitchen: settings?.printCashierToKitchen,
+            printMethod: settings?.printMethod,
         });
         if (readSyncSettings().mode !== "client") broadcastSyncState();
         return saved;
