@@ -376,9 +376,10 @@ const normalizeLegacyFssaiNumber = (value) => {
     if (!text || /^f(?:a)?ssai\s*:?\s*$/i.test(text)) return "";
     return text.replace(/^f(?:a)?ssai\s*:?\s*/i, "").trim();
 };
+const normalizePaddingMm = (value, fallback) => Math.min(10, Math.max(0, Number(value ?? fallback)));
 
 const defaultBillTemplates = [
-    { id: "classic", name: "Photo-style cashier bill", layout: "lassi-shop", paperWidth: 80, alignment: "center", businessName: "Lassi Shop", tagline: "Chill the Desi Way!", headerPhoneNumber: "9611648843", fssaiNumber: "", fssaiText: "", footerPhone: "9611648843", companyName: "Yusmira Enterprises", gstNumber: "", footerText: "Thank You & Visit Again", headerText: "", fields: defaultReceiptOptions },
+    { id: "classic", name: "Photo-style cashier bill", layout: "lassi-shop", paperWidth: 80, alignment: "center", horizontalPaddingMm: 4, leftPaddingMm: 4, rightPaddingMm: 4, topPaddingMm: 3, bottomPaddingMm: 8, businessName: "Lassi Shop", tagline: "Chill the Desi Way!", headerPhoneNumber: "9611648843", fssaiNumber: "", fssaiText: "", footerPhone: "9611648843", companyName: "Yusmira Enterprises", gstNumber: "", footerText: "Thank You & Visit Again", headerText: "", fields: defaultReceiptOptions },
     { id: "kitchen-compact", kotTemplateVersion: 3, paperWidthVersion: 1, name: "Kitchen KOT 80mm", layout: "kot", paperWidth: 80, alignment: "center", dividerStyle: "dotted", fontFamily: "verdana", fontSize: 14, titleSize: 16, businessNameSize: 14, horizontalPaddingMm: 8, kotBottomFeedLines: 2, contentPadding: 12, rowSpacing: 4, cellPadding: 4, itemNameWidth: 54, quantityWidth: 16, thermalRightMargin: 3, totalSize: 17, businessName: "Lassi Shop", tagline: "", fssaiNumber: "", fssaiText: "", gstNumber: "", companyName: "", footerPhone: "", footerText: "", headerText: "", fields: { ...defaultReceiptOptions, logo: false, customerName: true, phone: false, address: false, deliveryCharges: false, parcelCharges: false, subtotal: false, itemPrice: false, total: false, discount: false, footer: false, dateTime: true, billNumber: true, billType: true, cashierName: false, tableNumber: true, businessName: true, tagline: false, fssai: false, gst: false, companyName: false, footerPhone: false }, fieldOrder: ["dateTime", "billNumber", "billType", "divider:kot-customer", "customerName", "tableNumber", "businessName", "divider:kot-items", "items", "divider:kot-notes", "note"], dividers: [{ id: "kot-customer", label: "" }, { id: "kot-items", label: "" }, { id: "kot-notes", label: "" }], fieldLabels: { dateTime: "", billNumber: "KOT -", billType: "", customerName: "Name", businessName: "Biller", tableNumber: "Table No", item: "Item", quantity: "Qty.", note: "Customer Notes" } },
     { id: "minimal", name: "Minimal receipt", layout: "minimal", paperWidth: 80, alignment: "center", businessName: "Lassi Shop", footerText: "Thank you for visiting us", headerText: "", fields: { ...defaultReceiptOptions, logo: false, address: false, note: false, footer: false } },
     { id: "customer", name: "Customer details", layout: "customer", paperWidth: 80, alignment: "center", businessName: "Lassi Shop", footerText: "Thank you for visiting us", headerText: "Freshly prepared for you", fields: defaultReceiptOptions },
@@ -444,6 +445,14 @@ const normalizeBillTemplates = (value) => {
         if (normalized.layout === "lassi-shop" && !String(saved.footerPhone || "").trim()) {
             normalized.footerPhone = "9611648843";
         }
+        if (normalized.layout === "lassi-shop") {
+            const legacyPadding = normalizePaddingMm(saved.horizontalPaddingMm, 4);
+            normalized.leftPaddingMm = normalizePaddingMm(saved.leftPaddingMm, Math.max(4, legacyPadding));
+            normalized.rightPaddingMm = normalizePaddingMm(saved.rightPaddingMm, Math.max(4, legacyPadding));
+            normalized.horizontalPaddingMm = (normalized.leftPaddingMm + normalized.rightPaddingMm) / 2;
+            normalized.topPaddingMm = normalizePaddingMm(saved.topPaddingMm, 3);
+            normalized.bottomPaddingMm = normalizePaddingMm(saved.bottomPaddingMm, 8);
+        }
         return normalized;
     });
     if (!templates.some((template) => template.id === "kitchen-compact")) {
@@ -499,9 +508,13 @@ const embedDefaultReceiptLogo = (html) => {
     return html.replace(imageMarkup, imageMarkup.replace(source, image.toDataURL()));
 };
 
-const renderCashierHtmlToEscPos = async (html, paperWidth) => {
+const renderCashierHtmlToEscPos = async (html, paperWidth, pageWidthMm, hasBottomFeedSpace) => {
     const rollWidth = Number(paperWidth) === 58 ? 58 : 80;
-    const viewportWidth = Math.round((rollWidth / 25.4) * 96);
+    const printableWidthMm = rollWidth === 58 ? 48 : 72;
+    const pageWidth = Number(pageWidthMm) || (rollWidth === 58 ? 58 : 80);
+    const viewportWidth = Math.round((pageWidth / 25.4) * 96);
+    const captureX = Math.round((((pageWidth - printableWidthMm) / 2) / 25.4) * 96);
+    const captureWidth = Math.round((printableWidthMm / 25.4) * 96);
     const printerWidth = rollWidth === 58 ? 384 : 576;
     const printWindow = new BrowserWindow({
         show: false,
@@ -544,9 +557,9 @@ const renderCashierHtmlToEscPos = async (html, paperWidth) => {
         printWindow.setContentSize(viewportWidth, pageHeight);
         await new Promise((resolve) => setTimeout(resolve, 50));
         const capturedImage = await printWindow.webContents.capturePage({
-            x: 0,
+            x: captureX,
             y: 0,
-            width: viewportWidth,
+            width: captureWidth,
             height: pageHeight,
         });
         if (capturedImage.isEmpty()) throw new Error("Could not capture the cashier bill image.");
@@ -602,7 +615,8 @@ const renderCashierHtmlToEscPos = async (html, paperWidth) => {
         return Buffer.concat([
             Buffer.from([0x1b, 0x40]),
             ...strips,
-            Buffer.from([0x1b, 0x64, 0x03, 0x1d, 0x56, 0x00]),
+            ...(hasBottomFeedSpace ? [] : [Buffer.from([0x1b, 0x64, 0x03])]),
+            Buffer.from([0x1d, 0x56, 0x00]),
         ]);
     } finally {
         if (!printWindow.isDestroyed()) printWindow.close();
@@ -1340,14 +1354,20 @@ const printOrder = async (event, payload = {}) => {
     const networkPrinter = typeof printer === "object" && printer && printer.host
         ? { host: printer.host, port: Number(printer.port) || 9100 }
         : null;
+    const savedSettings = readPrinterSettings();
+    const templateId = savedSettings.selectedBillTemplateIds?.[layoutDestination] || savedSettings.selectedBillTemplateId;
+    const selectedTemplate = savedSettings.billTemplates.find((template) => template.id === templateId) || savedSettings.billTemplates[0];
+    const usesCashierReceiptLayout = layoutDestination === "cashier" && selectedTemplate.layout === "lassi-shop";
 
     if (networkPrinter) {
         if (!networkPrinter.host) throw new Error(`No ${destination} printer IP configured.`);
-        const savedSettings = readPrinterSettings();
-        const templateId = savedSettings.selectedBillTemplateIds?.[layoutDestination] || savedSettings.selectedBillTemplateId;
-        const selectedTemplate = savedSettings.billTemplates.find((template) => template.id === templateId) || savedSettings.billTemplates[0];
         const receiptBytes = layoutDestination === "cashier"
-            ? await renderCashierHtmlToEscPos(printHtml, paperWidth || selectedTemplate.paperWidth)
+            ? await renderCashierHtmlToEscPos(
+                printHtml,
+                paperWidth || selectedTemplate.paperWidth,
+                usesCashierReceiptLayout && Number(paperWidth || selectedTemplate.paperWidth) !== 58 ? 79 : Number(paperWidth || selectedTemplate.paperWidth),
+                usesCashierReceiptLayout,
+            )
             : createEscPosReceipt(order, destination, selectedTemplate);
         return sendToNetworkPrinter(networkPrinter, receiptBytes);
     }
@@ -1357,7 +1377,7 @@ const printOrder = async (event, payload = {}) => {
         throw new Error(`No ${destination} printer is available. Connect a printer or choose one in Printer Settings.`);
     }
 
-    const widthMm = Number(paperWidth) === 58 ? 58 : 80;
+    const widthMm = Number(paperWidth) === 58 ? 58 : usesCashierReceiptLayout ? 79 : 80;
     const printWindow = new BrowserWindow({
         show: false,
         frame: false,

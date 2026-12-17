@@ -26,6 +26,14 @@ const BillLayoutControls = ({ template, onChange, onLogoUpload }) => {
         if (Number.isFinite(number)) onChange({ [key]: Math.min(max, Math.max(min, number)) });
     };
 
+    const updateCashierSidePadding = (key, value) => {
+        const number = Number(value);
+        if (!Number.isFinite(number)) return;
+        const left = key === "leftPaddingMm" ? number : Number(template.leftPaddingMm ?? 4);
+        const right = key === "rightPaddingMm" ? number : Number(template.rightPaddingMm ?? 4);
+        onChange({ [key]: number, horizontalPaddingMm: (left + right) / 2 });
+    };
+
     const updateLabel = (key, value) => onChange({
         fieldLabels: { ...DEFAULT_FIELD_LABELS, ...(template.fieldLabels || {}), [key]: value },
     });
@@ -94,10 +102,27 @@ const BillLayoutControls = ({ template, onChange, onLogoUpload }) => {
                         Thermal right margin ({template.thermalRightMargin ?? 2} characters)
                         <input type="range" min="0" max="5" value={template.thermalRightMargin ?? 2} onChange={(event) => updateNumber("thermalRightMargin", event.target.value, 0, 5)} className="accent-[#d3d3d3]" />
                     </label>
-                    <label className="grid gap-1 text-xs text-[#ababab]">
+                    {template.layout === "lassi-shop" ? <>
+                        <label className="grid gap-1 text-xs text-[#ababab]">
+                            Left padding ({template.leftPaddingMm ?? 4}mm)
+                            <input type="range" min="0" max="10" step="0.5" value={template.leftPaddingMm ?? 4} onChange={(event) => updateCashierSidePadding("leftPaddingMm", event.target.value)} className="accent-[#d3d3d3]" />
+                        </label>
+                        <label className="grid gap-1 text-xs text-[#ababab]">
+                            Right padding ({template.rightPaddingMm ?? 4}mm)
+                            <input type="range" min="0" max="10" step="0.5" value={template.rightPaddingMm ?? 4} onChange={(event) => updateCashierSidePadding("rightPaddingMm", event.target.value)} className="accent-[#d3d3d3]" />
+                        </label>
+                        <label className="grid gap-1 text-xs text-[#ababab]">
+                            Top padding ({template.topPaddingMm ?? 3}mm)
+                            <input type="range" min="0" max="10" step="0.5" value={template.topPaddingMm ?? 3} onChange={(event) => updateNumber("topPaddingMm", event.target.value, 0, 10)} className="accent-[#d3d3d3]" />
+                        </label>
+                        <label className="grid gap-1 text-xs text-[#ababab]">
+                            Bottom padding ({template.bottomPaddingMm ?? 8}mm)
+                            <input type="range" min="0" max="10" step="0.5" value={template.bottomPaddingMm ?? 8} onChange={(event) => updateNumber("bottomPaddingMm", event.target.value, 0, 10)} className="accent-[#d3d3d3]" />
+                        </label>
+                    </> : <label className="grid gap-1 text-xs text-[#ababab]">
                         Left/right paper margin ({template.horizontalPaddingMm ?? 3}mm)
                         <input type="range" min="0" max="8" step="0.5" value={template.horizontalPaddingMm ?? 3} onChange={(event) => updateNumber("horizontalPaddingMm", event.target.value, 0, 8)} className="accent-[#d3d3d3]" />
-                    </label>
+                    </label>}
                     {template.layout === "kot" && <>
                         <label className="grid gap-1 text-xs text-[#ababab]">
                             Extra bottom feed ({template.kotBottomFeedLines ?? 0} lines)
@@ -107,6 +132,9 @@ const BillLayoutControls = ({ template, onChange, onLogoUpload }) => {
                     <p className="text-xs text-[#ababab] sm:col-span-2 xl:col-span-3">
                         Verdana is used for system and browser printing. Network thermal printers use their built-in font; long text wraps within the selected paper width. Roll length follows the content; use bottom feed to calibrate the space before cutting.
                     </p>
+                    {template.layout === "lassi-shop" && <p className="text-xs text-[#ababab] sm:col-span-2 xl:col-span-3">
+                        For the ATPOS HL300, set the Windows driver to 80mm roll (or a 79mm custom page), 100% / Actual size, and turn off "Fit to page". The preview outline shows the content edge; hardware may enforce about 3.5mm margins on 80mm and 5mm on 58mm rolls.
+                    </p>}
                     <label className="grid gap-1 text-xs text-[#ababab]">
                         Business name size ({template.businessNameSize || 17}px)
                         <input type="range" min="12" max="32" value={template.businessNameSize || 17} onChange={(event) => updateNumber("businessNameSize", event.target.value, 12, 32)} className="accent-[#d3d3d3]" />
