@@ -6,6 +6,10 @@ Backup location: ______________________________  Backup verified: [ ] Yes
 
 ## Printer
 
+- [ ] The test sheet's black bar, gradient, logo, sample text, ruler, and frame are all visible.
+- [ ] The saved print picture matches the paper output.
+- [ ] Dots per line in Tyep matches the printer's self-test (576, 512, or 384).
+- [ ] The software darkness and printer density have been checked separately.
 - [ ] HL300 prints the logo completely.
 - [ ] The bill has no blank or half-printed slip.
 - [ ] The 80mm or 79mm cashier bill is not clipped.
@@ -42,6 +46,13 @@ Record notes or photos: __________________________________________________
 
 Final result: **Accepted / Rejected**  
 Signature: __________________
+
+## Photos to Send With the Test Results
+
+1. When the test-sheet button is available, print one test sheet. Let it finish, place the whole sheet flat, and take one clear photo from directly above. Keep the top and bottom of the paper in the photo; do not crop the black bar, gradient, ruler, or text.
+2. To print the printer's self-test, switch the HL300 off. Hold down **FEED**, switch it on while still holding **FEED**, wait about five seconds, then release **FEED**. Photograph the entire self-test, including its width and density information.
+3. Switch the printer off and unplug its power before taking the DIP-switch photo. Photograph the switch bank on the bottom so the **SW-3**, **SW-5**, and **SW-6** labels and each switch position are readable. Do not change the switches for the photo.
+4. Send all three original, uncropped photos with the checklist. If the test-sheet button is not present in the build, report that instead of substituting a normal bill.
 
 ## X — Pilot / UAT Sign-off
 

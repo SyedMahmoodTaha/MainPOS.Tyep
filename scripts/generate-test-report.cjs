@@ -16,7 +16,7 @@ const readJson = (relativePath) => {
 const areaDefinitions = [
   ["A", "Bill math and data", ["tests/unit/bill-math.test.js"], true],
   ["B", "Bill layout rendering", ["tests/unit/layout-rendering.test.js"], true],
-  ["C", "Print pipeline with fake printers", ["tests/integration/print-pipeline.test.js"], false],
+  ["C", "Print pipeline with fake printers", ["tests/unit/print-core.test.js", "tests/integration/print-pipeline.test.js"], false],
   ["D", "Button-flow state machine", ["tests/unit/button-flow.test.js"], true],
   ["E", "Settings migration", ["tests/unit/layout-migration.test.js", "tests/integration/layout-fuzz.test.js"], true],
   ["F", "Host/client sync", ["tests/unit/network-sync.test.js", "tests/integration/sync-snapshot.test.js"], false],
@@ -27,7 +27,7 @@ const areaDefinitions = [
   ["K", "Packaged-app smoke", [], true],
   ["L", "Real-hardware checklist", [], false],
   ["M", "Table fill-and-clear cycles", ["tests/integration/table-cycles.test.js"], false],
-  ["N", "Black-box robot cashier", [], true],
+  ["N", "Black-box robot cashier", ["tests/integration/black-box-model.test.js"], true],
   ["O", "Test-design techniques", ["tests/integration/test-techniques.test.js"], false],
   ["P", "Negative, fuzz and destructive", ["tests/integration/fuzz-destructive.test.js"], false],
   ["Q", "Fault injection and recovery", ["tests/integration/chaos-recovery.test.js"], false],
@@ -140,10 +140,14 @@ const ownerSignoffComplete = (letter) => {
     && typeof signoff.completedAt === "string" && signoff.completedAt.trim().length > 0
     && typeof signoff.evidence === "string" && signoff.evidence.trim().length > 0;
 };
-const mutationScore = Number(mutationSummary?.mutationScore);
-const mutationSurvivors = mutationSummary?.survivors || [];
-const mutationTargetMetrics = mutationSummary?.targetMetrics || [];
-const mutationTimeouts = mutationSummary?.timeouts || [];
+const requiredMutationTargets = ["billMath", "printCore", "buttonFlow", "billTemplates", "networkSync"];
+const mutationTargets = mutationSummary?.targets || [];
+const mutationRunComplete = requiredMutationTargets.every((target) => mutationTargets.includes(target))
+  && requiredMutationTargets.length === mutationTargets.length;
+const mutationScore = mutationRunComplete ? Number(mutationSummary?.mutationScore) : Number.NaN;
+const mutationSurvivors = mutationRunComplete ? mutationSummary?.survivors || [] : [];
+const mutationTargetMetrics = mutationRunComplete ? mutationSummary?.targetMetrics || [] : [];
+const mutationTimeouts = mutationRunComplete ? mutationSummary?.timeouts || [] : [];
 const survivorExplanationsComplete = mutationSurvivors.every((mutant) =>
   typeof mutant.explanation === "string" && mutant.explanation.trim().length > 0);
 
@@ -153,7 +157,7 @@ const mutationGate = Number.isFinite(mutationScore)
   && mutationScore >= 80
   && mutationSummary?.runtimeError === 0
   && mutationSummary?.noCoverage === 0
-  && mutationTargetMetrics.length === 5
+  && mutationTargetMetrics.length === requiredMutationTargets.length
   && mutationTargetMetrics.every((target) => target.mutationScore >= 80)
   && survivorExplanationsComplete
   && mutationTimeouts.every((mutant) => mutant.explanation?.trim().length > 0);
@@ -161,8 +165,8 @@ const staticAnalysisPassed = readJson("test-results/static-analysis.json")?.pass
 const vCounts = {
   tests: 3,
   passed: Number(coverageGate) + Number(mutationGate) + Number(staticAnalysisPassed),
-  failed: Number(!coverageGate) + Number(!mutationGate) + Number(!staticAnalysisPassed),
-  skipped: 0,
+  failed: Number(!coverageGate) + Number(mutationRunComplete && !mutationGate) + Number(!staticAnalysisPassed),
+  skipped: Number(!mutationRunComplete),
 };
 
 const generatedCounts = new Map();
@@ -183,8 +187,15 @@ if (Number.isSafeInteger(robotResults?.completedTransactions) && robotResults.co
 
 const rows = areaDefinitions.map(([letter, name, testFiles, fullScopeEvidence]) => {
   const counts = { tests: 0, passed: 0, failed: 0, skipped: 0 };
-  if (letter === "K" || letter === "N") addCounts(counts, playwrightCounts.get(letter));
-  else if (letter === "V") Object.assign(counts, vCounts);
+  if (letter === "K" || letter === "N") {
+    addCounts(counts, playwrightCounts.get(letter));
+    if (letter === "N") {
+      for (const fileName of testFiles) {
+        const fileCounts = vitestFiles.get(fileName);
+        if (fileCounts) addCounts(counts, fileCounts);
+      }
+    }
+  } else if (letter === "V") Object.assign(counts, vCounts);
   else {
     for (const fileName of testFiles) {
       const fileCounts = vitestFiles.get(fileName);
@@ -194,9 +205,11 @@ const rows = areaDefinitions.map(([letter, name, testFiles, fullScopeEvidence]) 
   const ownerRequired = letter === "L" || letter === "X";
   const evidenceRan = counts.tests > 0 && counts.skipped === 0;
   const evidencePassed = counts.failed === 0 && evidenceRan;
+  const packagedEvidenceRan = letter !== "K" && letter !== "N"
+    || playwrightCounts.get(letter).tests > 0 && playwrightCounts.get(letter).skipped === 0;
   let status = "NOT RUN";
   if (ownerRequired) status = ownerSignoffComplete(letter) ? "DONE" : "OWNER ACTION REQUIRED";
-  else if (evidencePassed && fullScopeEvidence) status = "DONE";
+  else if (evidencePassed && packagedEvidenceRan && fullScopeEvidence) status = "DONE";
   return { letter, name, ...counts, generated: generatedCounts.get(letter) || 0, status, fullScopeEvidence };
 });
 
@@ -256,22 +269,22 @@ ${failedAreas.length ? `**Areas with failures:** ${failedAreas.map((row) => `${r
 ${coverageTable}
 
 **Area V coverage gate:** ${coverageGate ? "PASS" : "FAIL"} (each listed file must have at least 90% branch coverage).
-**Area V mutation gate:** ${mutationGate ? "PASS" : "FAIL"} (${Number.isFinite(mutationScore) ? `${mutationScore.toFixed(2)}%` : "no score"}; required >= 80%).
-**Per-target mutation results:** ${mutationTargetMetrics.length === 5 ? "all five targets are present" : "incomplete target results"}.
+**Area V mutation gate:** ${mutationGate ? "PASS" : mutationRunComplete ? "FAIL" : "NOT RUN"} (${Number.isFinite(mutationScore) ? `${mutationScore.toFixed(2)}%` : "no complete score"}; required >= 80%).
+**Per-target mutation results:** ${mutationRunComplete ? "all five targets are present" : `partial run only (${mutationTargets.join(", ") || "no targets"}); this is not a full mutation gate`}.
 **Survivor explanation gate:** ${survivorExplanationsComplete ? "PASS" : "FAIL"}.
 **Area V static-analysis gate:** ${staticAnalysisPassed ? "PASS" : "FAIL"} (oxlint must run successfully).
 
 | Mutation target | Mutated source scope | Score | Killed | Survived | Timed out | Runtime errors | Uncovered |
 |---|---|---:|---:|---:|---:|---:|---:|
-${mutationTargetTable || "| No mutation targets | — | NOT RUN | 0 | 0 | 0 | 0 | 0 |"}
+${mutationTargetTable || `| ${mutationTargets.length ? `Partial run: ${mutationTargets.join(", ")}` : "No complete mutation run"} | — | NOT RUN | 0 | 0 | 0 | 0 | 0 |`}
 
 ## Mutation Survivors
 
-${survivorsText}
+${mutationRunComplete ? survivorsText : `- Partial mutation results are not used as a release result. Targets recorded in the latest partial run: ${mutationTargets.join(", ") || "none"}.`}
 
 ## Mutation Timeouts
 
-${mutationTimeouts.length
+${mutationRunComplete && mutationTimeouts.length
   ? mutationTimeouts.map((mutant) =>
     `- \`${mutant.fileName}:${mutant.line}\` — ${mutant.mutator} replacement \`${mutant.replacement}\`; ${mutant.explanation || "UNEXPLAINED TIMEOUT — area V is not complete."}`,
   ).join("\n")

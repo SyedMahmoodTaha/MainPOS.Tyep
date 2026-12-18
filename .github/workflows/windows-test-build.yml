@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - "**"
+  schedule:
+    - cron: "30 18 * * *"
   workflow_dispatch:
 
 permissions:
@@ -11,5 +13,4 @@ permissions:
 
 jobs:
   verify-windows-build:
-    if: github.ref_type == 'branch'
     uses: ./.github/workflows/windows-verification.yml

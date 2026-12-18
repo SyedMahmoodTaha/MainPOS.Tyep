@@ -18,11 +18,22 @@ const targetSources = {
     "src/utils/networkSync.js:234-312",
   ],
 };
-const timeoutExplanations = {
-  "electron/print-core.cjs:14:AssignmentOperator": "The raster regression test scans past a white pixel to a later dark pixel; the index decrement mutant never terminates, so Stryker's watchdog detects this behavior.",
-};
-const explainSurvivor = (fileName, lineNumber, mutatorName) => {
+const explainSurvivor = (fileName, lineNumber, mutatorName, replacement) => {
   const sourceLine = fs.readFileSync(path.join(root, fileName), "utf8").split(/\r?\n/)[lineNumber - 1]?.trim() || "";
+  if (fileName === "electron/print-core.cjs" && replacement === "false"
+    && sourceLine.includes("width <= 0") && sourceLine.includes("return true")) {
+    return "A negative width produces a negative height, and a zero width produces a non-finite height; both are independently rejected.";
+  }
+  if (fileName === "electron/print-core.cjs" && replacement === "false"
+    && sourceLine.includes("height <= 0")) {
+    return "An empty raster has no pixels to print, so scanning it still returns blank when the zero-height guard is removed.";
+  }
+  if (fileName === "electron/print-core.cjs" && replacement === "index <= bitmap.length") {
+    return "The extra boundary read returns undefined channels, producing NaN luminance; NaN is not treated as an ink pixel.";
+  }
+  if (fileName === "electron/print-core.cjs" && replacement === "height + 1") {
+    return "The additional scan reads an empty slice beyond the bitmap, which is treated as white and does not change the trimmed output.";
+  }
   if (mutatorName === "StringLiteral" && /console\.(error|warn)\(/.test(sourceLine)) {
     return "This mutant changes only diagnostic log text; it does not change control flow, stored data, or user-visible POS behavior.";
   }
@@ -54,6 +65,19 @@ const explainSurvivor = (fileName, lineNumber, mutatorName) => {
   }
   return "";
 };
+const explainTimeout = (fileName, lineNumber) => {
+  const sourceLine = fs.readFileSync(path.join(root, fileName), "utf8").split(/\r?\n/)[lineNumber - 1]?.trim() || "";
+  if (fileName === "electron/print-core.cjs" && sourceLine.startsWith("while (offset < bytes.length)")) {
+    return "Malformed raster input must throw instead of leaving the decoder loop without advancing its byte offset.";
+  }
+  if (fileName === "electron/print-core.cjs" && sourceLine.includes("row >= 0; row -= 1")) {
+    return "The trim scan moves upward through blank rows; incrementing instead of decrementing cannot reach the image start.";
+  }
+  if (fileName === "electron/print-core.cjs" && sourceLine.includes("index < bitmap.length; index += 4")) {
+    return "The blank-raster scan advances through pixels; decrementing instead of incrementing cannot finish on a nonblank bitmap.";
+  }
+  return "";
+};
 const requestedTargets = process.argv.slice(2);
 const targetsToRun = requestedTargets.length ? requestedTargets : targets;
 for (const target of targetsToRun) {
@@ -76,7 +100,7 @@ const totals = { killed: 0, survived: 0, timeout: 0, runtimeError: 0, noCoverage
 const survivors = [];
 const timeouts = [];
 const targetMetrics = [];
-for (const target of targets) {
+for (const target of targetsToRun) {
   const reportPath = path.join(outputDirectory, target, "mutation.json");
   if (!fs.existsSync(reportPath)) throw new Error(`Missing Stryker result: ${reportPath}`);
   const report = JSON.parse(fs.readFileSync(reportPath, "utf8"));
@@ -100,6 +124,7 @@ for (const target of targets) {
             fileName.replaceAll("\\", "/"),
             mutant.location?.start?.line,
             mutant.mutatorName,
+            mutant.replacement,
           ),
         });
       } else if (mutant.status === "Timeout") {
@@ -111,9 +136,7 @@ for (const target of targets) {
           line: mutant.location?.start?.line || "?",
           mutator: mutant.mutatorName,
           replacement: mutant.replacement || "",
-          explanation: timeoutExplanations[
-            `${fileName.replaceAll("\\", "/")}:${mutant.location?.start?.line || "?"}:${mutant.mutatorName}`
-          ] || "",
+          explanation: explainTimeout(fileName.replaceAll("\\", "/"), mutant.location?.start?.line),
         });
       } else if (mutant.status === "RuntimeError") {
         totals.runtimeError += 1;
@@ -137,7 +160,7 @@ for (const target of targets) {
 
 const scoreDenominator = totals.killed + totals.survived + totals.runtimeError;
 const mutationScore = scoreDenominator ? totals.killed * 100 / scoreDenominator : 0;
-const summary = { targets, targetMetrics, ...totals, mutationScore, survivors, timeouts };
+const summary = { targets: targetsToRun, targetMetrics, ...totals, mutationScore, survivors, timeouts };
 fs.writeFileSync(
   path.join(outputDirectory, "summary.json"),
   JSON.stringify(summary, null, 2),

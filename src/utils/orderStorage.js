@@ -13,6 +13,13 @@ const THERMAL_PRINTABLE_WIDTH_MM = { 58: 48, 80: 72 };
 
 const WEB_PRINTER_SETTINGS_KEY = "tyep-printer-settings-v1";
 const WEB_SYNC_SETTINGS_KEY = "tyep-sync-settings-v1";
+const normalizeDotsPerLine = (value, fallback = 576) => (
+    [576, 512, 384].includes(Number(value)) ? Number(value) : fallback
+);
+const normalizePrintDarkness = (value, fallback = 50) => {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.min(100, Math.max(0, Math.round(number))) : fallback;
+};
 
 const defaultReceiptOptions = {
     logo: true,
@@ -43,11 +50,17 @@ const defaultReceiptOptions = {
 export const readWebPrinterSettings = () => {
     try {
         const raw = localStorage.getItem(WEB_PRINTER_SETTINGS_KEY);
-        if (!raw)         return { kitchen: "", cashier: "", receiptOptions: defaultReceiptOptions, billTemplates: defaultBillTemplates, selectedBillTemplateId: "classic", selectedBillTemplateIds: { kitchen: "kitchen-compact", cashier: "classic" }, printCashierToKitchen: false, printMethod: "direct" };
+        if (!raw)         return { kitchen: "", cashier: "", dotsPerLine: { kitchen: 576, cashier: 576 }, printDarkness: 50, logoDarkness: 75, receiptOptions: defaultReceiptOptions, billTemplates: defaultBillTemplates, selectedBillTemplateId: "classic", selectedBillTemplateIds: { kitchen: "kitchen-compact", cashier: "classic" }, printCashierToKitchen: false, printMethod: "direct" };
         const parsed = JSON.parse(raw);
         return {
             kitchen: parsed?.kitchen || "",
             cashier: parsed?.cashier || "",
+            dotsPerLine: {
+                kitchen: normalizeDotsPerLine(parsed?.dotsPerLine?.kitchen),
+                cashier: normalizeDotsPerLine(parsed?.dotsPerLine?.cashier),
+            },
+            printDarkness: normalizePrintDarkness(parsed?.printDarkness),
+            logoDarkness: normalizePrintDarkness(parsed?.logoDarkness, 75),
             receiptOptions: { ...defaultReceiptOptions, ...(parsed?.receiptOptions || {}) },
             billTemplates: Array.isArray(parsed?.billTemplates) ? normalizeBillTemplates(parsed.billTemplates) : defaultBillTemplates,
             selectedBillTemplateId: parsed?.selectedBillTemplateId || "classic",
@@ -56,7 +69,7 @@ export const readWebPrinterSettings = () => {
             printMethod: parsed?.printMethod === "windows" ? "windows" : "direct",
         };
     } catch {
-        return { kitchen: "", cashier: "", receiptOptions: defaultReceiptOptions, billTemplates: defaultBillTemplates, selectedBillTemplateId: "classic", selectedBillTemplateIds: { kitchen: "kitchen-compact", cashier: "classic" }, printCashierToKitchen: false, printMethod: "direct" };
+        return { kitchen: "", cashier: "", dotsPerLine: { kitchen: 576, cashier: 576 }, printDarkness: 50, logoDarkness: 75, receiptOptions: defaultReceiptOptions, billTemplates: defaultBillTemplates, selectedBillTemplateId: "classic", selectedBillTemplateIds: { kitchen: "kitchen-compact", cashier: "classic" }, printCashierToKitchen: false, printMethod: "direct" };
     }
 };
 
@@ -64,6 +77,12 @@ export const saveWebPrinterSettings = (settings = {}) => {
     const next = {
         kitchen: settings?.kitchen || "",
         cashier: settings?.cashier || "",
+        dotsPerLine: {
+            kitchen: normalizeDotsPerLine(settings?.dotsPerLine?.kitchen),
+            cashier: normalizeDotsPerLine(settings?.dotsPerLine?.cashier),
+        },
+        printDarkness: normalizePrintDarkness(settings?.printDarkness),
+        logoDarkness: normalizePrintDarkness(settings?.logoDarkness, 75),
         receiptOptions: { ...defaultReceiptOptions, ...(settings?.receiptOptions || settings?.options || {}) },
         billTemplates: normalizeBillTemplates(settings?.billTemplates || defaultBillTemplates),
         selectedBillTemplateId: settings?.selectedBillTemplateId || "classic",
@@ -475,10 +494,10 @@ export const renderReceiptHtml = (order, destination, configuredOptions = {}, pr
             ? `<th class="numeric">Price</th>`
             : "";
 
-        return `<!doctype html><html><head><meta charset="utf-8"><title>Cashier Bill ${escapeHtml(order.orderNumber || "")}</title><style>
+        return `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light"><title>Cashier Bill ${escapeHtml(order.orderNumber || "")}</title><style>
             @page { size: ${cashierPageWidthMm}mm auto; margin: 0; }
             * { box-sizing: border-box; }
-            html { width: ${cashierPageWidthMm}mm; max-width: ${cashierPageWidthMm}mm; margin: 0; padding: 0; }
+            html { width: ${cashierPageWidthMm}mm; max-width: ${cashierPageWidthMm}mm; margin: 0; padding: 0; color-scheme: light; }
             body { position: relative; width: ${cashierContentWidthMm}mm; max-width: ${cashierContentWidthMm}mm; margin: 0 ${cashierRightPaddingMm}mm 0 ${cashierLeftPaddingMm}mm; padding: ${cashierTopPaddingMm}mm 0 ${cashierBottomPaddingMm}mm; color: #000; background: #fff; font: 400 ${cashierFontSize * cashierScale}px/1.2 ${cashierFontFamily}; overflow-wrap: anywhere; }
             .logo { display: flex; justify-content: center; align-items: center; margin: 0 auto 1mm; }
             .logo img { display: block; width: 90%; max-width: 90%; max-height: ${30 * cashierScale}mm; object-fit: contain; }
@@ -593,11 +612,11 @@ export const renderReceiptHtml = (order, destination, configuredOptions = {}, pr
     const businessNameSize = Math.min(32, Math.max(12, Number(template.businessNameSize) || 19));
     const totalSize = Math.min(28, Math.max(12, Number(template.totalSize) || 17));
     const titleSize = Math.min(28, Math.max(10, Number(template.titleSize) || 16));
-    return `<!doctype html><html><head><title>${title || "Receipt"}</title><style>
+    return `<!doctype html><html><head><meta name="color-scheme" content="light"><title>${title || "Receipt"}</title><style>
         @page { size: ${paperWidth}mm auto; margin: 0; }
-        html { width: ${paperWidth}mm; max-width: ${paperWidth}mm; margin: 0; padding: 0; }
+        html { width: ${paperWidth}mm; max-width: ${paperWidth}mm; margin: 0; padding: 0; color-scheme: light; }
         * { box-sizing: border-box; }
-        body { width: ${printableWidth}mm; max-width: ${printableWidth}mm; margin: 0 auto; padding: 0; }
+        body { width: ${printableWidth}mm; max-width: ${printableWidth}mm; margin: 0 auto; padding: 0; color: #000; background: #fff; }
         body {
           font: 700 ${fontSize}px/${lineHeight} ${fontFamily};
           color: #000000;
@@ -675,10 +694,10 @@ export const renderPrintableAreaCheckHtml = (paperWidth = 80) => {
         const position = index * 10;
         return `<text x="${position}" y="17" text-anchor="middle">${position}mm</text>`;
     }).join("");
-    return `<!doctype html><html><head><meta charset="utf-8"><title>Printer printable area check</title><style>
+    return `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light"><title>Printer printable area check</title><style>
         @page { size: ${pageWidthMm}mm 45mm; margin: 0; }
         * { box-sizing: border-box; }
-        html, body { width: ${pageWidthMm}mm; margin: 0; padding: 0; color: #000; background: #fff; font: 9px Arial, sans-serif; }
+        html, body { width: ${pageWidthMm}mm; margin: 0; padding: 0; color: #000; background: #fff; color-scheme: light; font: 9px Arial, sans-serif; }
         svg { display: block; width: ${pageWidthMm}mm; height: 30mm; overflow: visible; }
         svg line, svg rect { fill: none; stroke: #000; stroke-width: 0.2; vector-effect: non-scaling-stroke; }
         svg text { fill: #000; stroke: none; font: 2.5px Arial, sans-serif; }

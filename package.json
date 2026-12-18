@@ -20,6 +20,7 @@
     "test:e2e": "playwright test",
     "test:coverage": "vitest run tests/unit tests/integration --coverage",
     "test:mutation": "node scripts/run-mutation-tests.cjs",
+    "test:area": "node scripts/test-area.cjs",
     "test:static": "npm run lint && node -e \"const fs=require('node:fs'); fs.mkdirSync('test-results',{recursive:true}); fs.writeFileSync('test-results/static-analysis.json',JSON.stringify({tool:'oxlint',passed:true}))\"",
     "test:report": "node scripts/generate-test-report.cjs"
   },

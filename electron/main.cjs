@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, nativeImage } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, nativeImage, shell } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
@@ -9,8 +9,16 @@ const WebSocket = require("ws");
 const { zipSync, strToU8 } = require("fflate");
 const {
     appendRawPrintFinish,
+    decodeEscPosRaster,
+    encodeEscPosRaster,
+    getPrintThreshold,
+    getPrintableWidthMm,
     isBlankRasterBitmap,
+    normalizeDotsPerLine,
+    normalizePrintDarkness,
     normalizePrintMethod,
+    rasterBitmapToRgba,
+    trimTrailingWhiteRows,
 } = require("./print-core.cjs");
 const { sendRawToWindowsPrinter } = require("./print-spooler.cjs");
 const {
@@ -512,16 +520,25 @@ const createEscPosLogo = (template) => {
     ]);
 };
 
-const embedDefaultReceiptLogo = (html) => {
+const embedDefaultReceiptLogo = (html, logoDarkness = 75) => {
     const imageMarkup = html.match(/<img\b[^>]*alt="Lassi Shop logo"[^>]*>/i)?.[0];
     if (!imageMarkup) return html;
+    let updatedMarkup = imageMarkup;
     const source = imageMarkup.match(/\bsrc="([^"]*)"/i)?.[1];
-    if (!source || source.startsWith("data:image/")) return html;
-
-    const logoPath = path.join(app.getAppPath(), "dist", "Logo.png");
-    const image = nativeImage.createFromPath(logoPath);
-    if (image.isEmpty()) throw new Error("The bill logo could not be loaded. Check the Logo.png file and try again.");
-    return html.replace(imageMarkup, imageMarkup.replace(source, image.toDataURL()));
+    if (source && !source.startsWith("data:image/")) {
+        const logoPath = path.join(app.getAppPath(), "dist", "Logo.png");
+        const image = nativeImage.createFromPath(logoPath);
+        if (image.isEmpty()) throw new Error("The bill logo could not be loaded. Check the Logo.png file and try again.");
+        updatedMarkup = updatedMarkup.replace(source, image.toDataURL());
+    }
+    const brightness = (1.8 - normalizePrintDarkness(logoDarkness, 75) * 0.016).toFixed(2);
+    const styleMatch = updatedMarkup.match(/\bstyle="([^"]*)"/i);
+    if (styleMatch) {
+        updatedMarkup = updatedMarkup.replace(styleMatch[0], `style="${styleMatch[1]}; filter: brightness(${brightness})"`);
+    } else {
+        updatedMarkup = updatedMarkup.replace(/>$/, ` style="filter: brightness(${brightness})">`);
+    }
+    return html.replace(imageMarkup, updatedMarkup);
 };
 
 const appendPrinterLog = (entry) => {
@@ -533,14 +550,63 @@ const appendPrinterLog = (entry) => {
     }
 };
 
-const renderCashierHtmlToEscPos = async (html, paperWidth, pageWidthMm, hasBottomFeedSpace, captureName = "", includeFinish = true) => {
+const isSyncClientMode = () => {
+    const syncSettings = readSyncSettings();
+    return syncSettings.enabled && syncSettings.mode === "client";
+};
+
+const saveRasterProofImages = (captureName, width, height, raster, decodedRaster, capturedImage) => {
+    if (isSyncClientMode()) return;
+    const directory = path.join(app.getPath("userData"), "print-captures");
+    fs.mkdirSync(directory, { recursive: true });
+    const safeName = String(captureName || "receipt").replace(/[^a-z0-9_-]/gi, "-");
+    const prefix = `${Date.now()}-${safeName}-${crypto.randomUUID()}`;
+    const sentImage = nativeImage.createFromBitmap(rasterBitmapToRgba(width, height, raster), { width, height });
+    const decodedImage = nativeImage.createFromBitmap(
+        rasterBitmapToRgba(decodedRaster.width, decodedRaster.height, decodedRaster.bitmap),
+        { width: decodedRaster.width, height: decodedRaster.height },
+    );
+    fs.writeFileSync(path.join(directory, `${prefix}-capture.png`), capturedImage.toPNG());
+    fs.writeFileSync(path.join(directory, `${prefix}-sent.png`), sentImage.toPNG());
+    fs.writeFileSync(path.join(directory, `${prefix}-decoded.png`), decodedImage.toPNG());
+
+    const sentFiles = fs.readdirSync(directory)
+        .filter((name) => name.endsWith("-sent.png"))
+        .sort()
+        .reverse();
+    for (const oldSentFile of sentFiles.slice(20)) {
+        const oldPrefix = oldSentFile.slice(0, -"-sent.png".length);
+        for (const suffix of ["-capture.png", "-sent.png", "-decoded.png"]) {
+            const oldFile = path.join(directory, `${oldPrefix}${suffix}`);
+            if (fs.existsSync(oldFile)) fs.unlinkSync(oldFile);
+        }
+    }
+};
+
+const saveWindowsPrintProof = (destination, image) => {
+    if (isSyncClientMode()) return;
+    const directory = path.join(app.getPath("userData"), "print-captures");
+    fs.mkdirSync(directory, { recursive: true });
+    const prefix = `${Date.now()}-${destination}-${crypto.randomUUID()}`;
+    fs.writeFileSync(path.join(directory, `${prefix}-windows-driver.png`), image.toPNG());
+    const savedProofs = fs.readdirSync(directory)
+        .filter((name) => name.endsWith("-windows-driver.png"))
+        .sort()
+        .reverse();
+    for (const oldProof of savedProofs.slice(20)) fs.unlinkSync(path.join(directory, oldProof));
+};
+
+const renderCashierHtmlToEscPos = async (html, paperWidth, pageWidthMm, hasBottomFeedSpace, captureName = "", includeFinish = true, dotsPerLine, printDarkness = 50) => {
     const rollWidth = Number(paperWidth) === 58 ? 58 : 80;
-    const printableWidthMm = rollWidth === 58 ? 48 : 72;
+    const printerWidth = normalizeDotsPerLine(dotsPerLine, rollWidth === 58 ? 384 : 576);
+    if (rollWidth === 58 && printerWidth !== 384) {
+        throw new Error("A 58 mm bill must use 384 dots per line. Change the printer setting and try again.");
+    }
+    const printableWidthMm = getPrintableWidthMm(printerWidth);
     const pageWidth = Number(pageWidthMm) || (rollWidth === 58 ? 58 : 80);
     const viewportWidth = Math.round((pageWidth / 25.4) * 96);
     const captureX = Math.round((((pageWidth - printableWidthMm) / 2) / 25.4) * 96);
     const captureWidth = Math.round((printableWidthMm / 25.4) * 96);
-    const printerWidth = rollWidth === 58 ? 384 : 576;
     const printWindow = new BrowserWindow({
         show: false,
         frame: false,
@@ -588,31 +654,21 @@ const renderCashierHtmlToEscPos = async (html, paperWidth, pageWidthMm, hasBotto
             height: pageHeight,
         });
         if (capturedImage.isEmpty()) throw new Error("Could not capture the cashier bill image.");
-        if (captureName) {
-            try {
-                const captureDirectory = path.join(app.getPath("userData"), "print-captures");
-                fs.mkdirSync(captureDirectory, { recursive: true });
-                fs.writeFileSync(
-                    path.join(captureDirectory, `${new Date().toISOString().replace(/[:.]/g, "-")}-${captureName}.png`),
-                    capturedImage.toPNG(),
-                );
-            } catch (error) {
-                console.error("Could not save the printer proof PNG:", error.message);
-            }
-        }
 
         const resizedImage = capturedImage.resize({ width: printerWidth, quality: "best" });
-        const { width, height } = resizedImage.getSize();
-        const bitmap = resizedImage.toBitmap();
-        if (width !== printerWidth || height <= 0 || bitmap.length < width * height * 4) {
+        const { width, height: originalHeight } = resizedImage.getSize();
+        const renderedBitmap = resizedImage.toBitmap();
+        if (width !== printerWidth || originalHeight <= 0 || renderedBitmap.length < width * originalHeight * 4) {
             throw new Error("Could not convert the cashier bill to the printer's image format.");
         }
-        if (isBlankRasterBitmap(bitmap, printerWidth)) {
+        if (isBlankRasterBitmap(renderedBitmap, printerWidth)) {
             throw new Error("The rendered bill is blank. It was not sent to the printer.");
         }
+        const { height, bitmap } = trimTrailingWhiteRows(renderedBitmap, width, 64);
 
         const bytesPerRow = Math.ceil(width / 8);
         const raster = Buffer.alloc(bytesPerRow * height);
+        const threshold = getPrintThreshold(printDarkness);
         let currentErrors = new Float32Array(width + 2);
         let nextErrors = new Float32Array(width + 2);
 
@@ -626,7 +682,7 @@ const renderCashierHtmlToEscPos = async (html, paperWidth, pageWidthMm, hasBotto
                 const luminance = (red * 0.299 + green * 0.587 + blue * 0.114) * alpha + 255 * (1 - alpha);
                 const errorIndex = x + 1;
                 const adjustedLuminance = Math.min(255, Math.max(0, luminance + currentErrors[errorIndex]));
-                const quantized = adjustedLuminance < 160 ? 0 : 255;
+                const quantized = adjustedLuminance < threshold ? 0 : 255;
                 const error = adjustedLuminance - quantized;
 
                 if (quantized === 0) raster[y * bytesPerRow + Math.floor(x / 8)] |= 0x80 >> (x % 8);
@@ -641,20 +697,16 @@ const renderCashierHtmlToEscPos = async (html, paperWidth, pageWidthMm, hasBotto
             nextErrors.fill(0);
         }
 
-        const strips = [];
-        for (let row = 0; row < height; row += 256) {
-            const stripRows = Math.min(256, height - row);
-            const stripBytes = raster.subarray(row * bytesPerRow, (row + stripRows) * bytesPerRow);
-            strips.push(Buffer.from([
-                0x1d, 0x76, 0x30, 0x00,
-                bytesPerRow & 0xff, (bytesPerRow >> 8) & 0xff,
-                stripRows & 0xff, (stripRows >> 8) & 0xff,
-            ]), stripBytes);
+        const rasterCommands = encodeEscPosRaster(width, height, raster);
+        const decodedRaster = decodeEscPosRaster(rasterCommands);
+        if (decodedRaster.width !== width || decodedRaster.height !== height || !decodedRaster.bitmap.equals(raster)) {
+            throw new Error("The printer image did not match the ESC/POS data. It was not sent.");
         }
+        saveRasterProofImages(captureName, width, height, raster, decodedRaster, resizedImage);
 
         return Buffer.concat([
             Buffer.from([0x1b, 0x40]),
-            ...strips,
+            rasterCommands,
             ...(includeFinish
                 ? [
                     ...(hasBottomFeedSpace ? [] : [Buffer.from([0x1b, 0x64, 0x03])]),
@@ -678,11 +730,22 @@ const readPrinterSettings = () => {
             kitchen: rawSelectedIds.kitchen === "kitchen-compact" ? "kitchen-compact" : "kitchen-compact",
             cashier: rawSelectedIds.cashier === "classic" ? "classic" : "classic",
         };
+        const billTemplates = normalizeBillTemplates(saved?.billTemplates);
+        const getDefaultDots = (destination) => {
+            const template = billTemplates.find((entry) => entry.id === selectedBillTemplateIds[destination]);
+            return template?.paperWidth === 58 ? 384 : 576;
+        };
         return {
             kitchen: normalizePrinterSetting(saved?.kitchen),
             cashier: normalizePrinterSetting(saved?.cashier),
+            dotsPerLine: {
+                kitchen: normalizeDotsPerLine(saved?.dotsPerLine?.kitchen, getDefaultDots("kitchen")),
+                cashier: normalizeDotsPerLine(saved?.dotsPerLine?.cashier, getDefaultDots("cashier")),
+            },
+            printDarkness: normalizePrintDarkness(saved?.printDarkness),
+            logoDarkness: normalizePrintDarkness(saved?.logoDarkness, 75),
             receiptOptions: normalizeReceiptOptions(saved?.receiptOptions || saved?.options),
-            billTemplates: normalizeBillTemplates(saved?.billTemplates),
+            billTemplates,
             selectedBillTemplateId: "classic",
             selectedBillTemplateIds,
             printCashierToKitchen: saved?.printCashierToKitchen === true,
@@ -692,6 +755,9 @@ const readPrinterSettings = () => {
         return {
             kitchen: normalizePrinterSetting(process.env.PFL_KITCHEN_PRINTER || ""),
             cashier: normalizePrinterSetting(process.env.PFL_CASHIER_PRINTER || ""),
+            dotsPerLine: { kitchen: 576, cashier: 576 },
+            printDarkness: 50,
+            logoDarkness: 75,
             receiptOptions: normalizeReceiptOptions(),
             billTemplates: defaultBillTemplates,
             selectedBillTemplateId: "classic",
@@ -716,6 +782,12 @@ const writePrinterSettings = (settings) => {
     const normalized = {
         kitchen: normalizePrinterSetting(settings?.kitchen),
         cashier: normalizePrinterSetting(settings?.cashier),
+        dotsPerLine: {
+            kitchen: normalizeDotsPerLine(settings?.dotsPerLine?.kitchen, current.dotsPerLine?.kitchen),
+            cashier: normalizeDotsPerLine(settings?.dotsPerLine?.cashier, current.dotsPerLine?.cashier),
+        },
+        printDarkness: normalizePrintDarkness(settings?.printDarkness ?? current.printDarkness),
+        logoDarkness: normalizePrintDarkness(settings?.logoDarkness ?? current.logoDarkness, 75),
         receiptOptions: normalizeReceiptOptions(settings?.receiptOptions || settings?.options),
         billTemplates: normalizeBillTemplates(settings?.billTemplates || current.billTemplates),
         selectedBillTemplateId: "classic",
@@ -1152,6 +1224,9 @@ const createSyncSnapshot = (ackUpdateId = "") => {
         })),
         shopStaff: readShopStaff(),
         printerSettings: {
+            dotsPerLine: printerSettings.dotsPerLine,
+            printDarkness: printerSettings.printDarkness,
+            logoDarkness: printerSettings.logoDarkness,
             receiptOptions: printerSettings.receiptOptions,
             billTemplates: printerSettings.billTemplates,
             selectedBillTemplateId: printerSettings.selectedBillTemplateId,
@@ -1203,6 +1278,7 @@ const applySyncSnapshot = (snapshot) => {
         ...snapshot.printerSettings,
         kitchen: localPrinterSettings.kitchen,
         cashier: localPrinterSettings.cashier,
+        dotsPerLine: snapshot.printerSettings.dotsPerLine,
         printMethod: localPrinterSettings.printMethod,
     });
     return createSyncSnapshot();
@@ -1270,6 +1346,7 @@ const applyClientSyncUpdate = (payload) => {
             ...payload.settings,
             kitchen: current.kitchen,
             cashier: current.cashier,
+            dotsPerLine: payload.settings.dotsPerLine || current.dotsPerLine,
         });
     } else {
         return false;
@@ -1434,7 +1511,8 @@ const printOrder = async (event, payload = {}) => {
     if (typeof html !== "string" || !html.trim()) {
         throw new Error("This bill is empty, so it was not printed. Check the bill layout and try again.");
     }
-    const printHtml = embedDefaultReceiptLogo(html);
+    const savedSettings = readPrinterSettings();
+    const printHtml = embedDefaultReceiptLogo(html, savedSettings.logoDarkness);
     if (process.env.CI === "true" && process.env.TYEP_FAKE_PRINTERS === "1") {
         const outputDirectory = path.join(app.getPath("userData"), "fake-printer-spool");
         fs.mkdirSync(outputDirectory, { recursive: true });
@@ -1452,7 +1530,6 @@ const printOrder = async (event, payload = {}) => {
     const networkPrinter = typeof printer === "object" && printer && printer.host
         ? { host: printer.host, port: Number(printer.port) || 9100 }
         : null;
-    const savedSettings = readPrinterSettings();
     const templateId = savedSettings.selectedBillTemplateIds?.[layoutDestination] || savedSettings.selectedBillTemplateId;
     const selectedTemplate = savedSettings.billTemplates.find((template) => template.id === templateId) || savedSettings.billTemplates[0];
     const usesCashierReceiptLayout = layoutDestination === "cashier" && selectedTemplate.layout === "lassi-shop";
@@ -1466,6 +1543,9 @@ const printOrder = async (event, payload = {}) => {
                 usesCashierReceiptLayout && Number(paperWidth || selectedTemplate.paperWidth) !== 58 ? 79 : Number(paperWidth || selectedTemplate.paperWidth),
                 usesCashierReceiptLayout,
                 `${layoutDestination}-ethernet`,
+                true,
+                savedSettings.dotsPerLine?.[destination],
+                savedSettings.printDarkness,
             )
             : createEscPosReceipt(order, destination, selectedTemplate);
         return sendToNetworkPrinter(networkPrinter, receiptBytes);
@@ -1487,6 +1567,8 @@ const printOrder = async (event, payload = {}) => {
                     usesCashierReceiptLayout,
                     `${layoutDestination}-direct`,
                     false,
+                    savedSettings.dotsPerLine?.[destination],
+                    savedSettings.printDarkness,
                 );
                 receiptBytes = appendRawPrintFinish(rasterBytes.subarray(2));
             } else {
@@ -1557,19 +1639,9 @@ const printOrder = async (event, payload = {}) => {
             Math.max(pageHeightPx, 300),
         );
         await new Promise((resolve) => setTimeout(resolve, 50));
-        try {
-            const proof = await printWindow.webContents.capturePage();
-            if (!proof.isEmpty()) {
-                const captureDirectory = path.join(app.getPath("userData"), "print-captures");
-                fs.mkdirSync(captureDirectory, { recursive: true });
-                fs.writeFileSync(
-                    path.join(captureDirectory, `${new Date().toISOString().replace(/[:.]/g, "-")}-${layoutDestination}-windows-driver.png`),
-                    proof.toPNG(),
-                );
-            }
-        } catch (error) {
-            console.error("Could not save the Windows-driver proof PNG:", error.message);
-        }
+        const proof = await printWindow.webContents.capturePage();
+        if (proof.isEmpty()) throw new Error("Could not save the bill picture, so it was not sent to the printer.");
+        saveWindowsPrintProof(layoutDestination, proof);
         const pageWidthMicrons = widthMm * 1000;
         const pageHeightMicrons = Math.max(30000, Math.ceil((pageHeightPx * 25400) / 96) + 2000);
         console.info(`Printing ${destination} bill to "${deviceName}": measured ${pageHeightPx}px; page ${pageWidthMicrons}x${pageHeightMicrons} microns.`);
@@ -1791,12 +1863,27 @@ app.whenReady().then(() => {
     });
     ipcMain.handle("tyep:get-printer-settings", () => {
         const saved = readPrinterSettings();
-        return { kitchen: saved.kitchen, cashier: saved.cashier, receiptOptions: saved.receiptOptions, billTemplates: saved.billTemplates, selectedBillTemplateId: saved.selectedBillTemplateId, selectedBillTemplateIds: saved.selectedBillTemplateIds, printCashierToKitchen: saved.printCashierToKitchen, printMethod: saved.printMethod };
+        return { kitchen: saved.kitchen, cashier: saved.cashier, dotsPerLine: saved.dotsPerLine, printDarkness: saved.printDarkness, logoDarkness: saved.logoDarkness, receiptOptions: saved.receiptOptions, billTemplates: saved.billTemplates, selectedBillTemplateId: saved.selectedBillTemplateId, selectedBillTemplateIds: saved.selectedBillTemplateIds, printCashierToKitchen: saved.printCashierToKitchen, printMethod: saved.printMethod };
+    });
+    ipcMain.handle("tyep:open-last-print-picture", async () => {
+        const directory = path.join(app.getPath("userData"), "print-captures");
+        if (!fs.existsSync(directory)) throw new Error("No saved bill picture is available yet. Print a bill first.");
+        const latest = fs.readdirSync(directory, { withFileTypes: true })
+            .filter((entry) => entry.isFile() && (entry.name.endsWith("-sent.png") || entry.name.endsWith("-windows-driver.png")))
+            .map((entry) => path.join(directory, entry.name))
+            .sort((left, right) => fs.statSync(right).mtimeMs - fs.statSync(left).mtimeMs)[0];
+        if (!latest) throw new Error("No saved bill picture is available yet. Print a bill first.");
+        const error = await shell.openPath(latest);
+        if (error) throw new Error(`Could not open the saved bill picture. ${error}`);
+        return true;
     });
     ipcMain.handle("tyep:set-printer-settings", (event, settings) => {
         const saved = writePrinterSettings({
             kitchen: settings?.kitchen || "",
             cashier: settings?.cashier || "",
+            dotsPerLine: settings?.dotsPerLine,
+            printDarkness: settings?.printDarkness,
+            logoDarkness: settings?.logoDarkness,
             receiptOptions: settings?.receiptOptions || settings?.options || {},
             billTemplates: settings?.billTemplates,
             selectedBillTemplateId: settings?.selectedBillTemplateId,
