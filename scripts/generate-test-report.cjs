@@ -38,7 +38,7 @@ const areaDefinitions = [
   ["V", "Mutation, coverage and static analysis", [], true],
   ["W", "Concurrency, load and volume", ["tests/integration/concurrency.test.js"], false],
   ["X", "Pilot and acceptance testing", [], false],
-  ["Y", "Test management and documentation", ["tests/integration/management.test.js"], false],
+  ["Y", "Test management and documentation", ["tests/integration/management.test.js", "tests/integration/workflow-permissions.test.js"], false],
 ];
 
 const normalizeRelativePath = (fileName) => path.relative(root, fileName).replaceAll("\\", "/");
