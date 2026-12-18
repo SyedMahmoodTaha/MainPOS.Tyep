@@ -13,30 +13,44 @@
     "desktop:win": "npm run build && electron-builder --win dir --x64 && node -e \"const fs=require('node:fs'); const cp=require('node:child_process'); const exe='release/win-unpacked/Tyep.exe'; if (!fs.existsSync(exe)) { console.error('Windows app executable not found in release/win-unpacked/.'); process.exit(1); } console.log('Launching:', exe); cp.spawn(exe,{stdio:'inherit',shell:false});\"",
     "dist": "npm run build && electron-builder --win nsis --x64 --publish never",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:quick": "node -e \"const fs=require('node:fs'); fs.rmSync('test-results/generated-cases',{recursive:true,force:true}); fs.rmSync('test-results/robot-cashier-result.json',{force:true}); fs.rmSync('test-results/playwright-installed.json',{force:true}); fs.mkdirSync('test-results',{recursive:true})\" && vitest run tests/unit tests/integration --reporter=default --reporter=json --outputFile=test-results/vitest-fast.json",
+    "test:all": "npm run test:static && npm run build && npm run test:quick && npm run test:coverage && npm run test:e2e && npm run test:mutation && npm run test:long && npm run test:report",
+    "test:long": "node -e \"require('node:fs').mkdirSync('test-results',{recursive:true})\" && vitest run tests/long --reporter=default --reporter=json --outputFile=test-results/vitest-long.json",
+    "test:e2e": "playwright test",
+    "test:coverage": "vitest run tests/unit tests/integration --coverage",
+    "test:mutation": "node scripts/run-mutation-tests.cjs",
+    "test:area": "node scripts/test-area.cjs",
+    "test:static": "npm run lint && node -e \"const fs=require('node:fs'); fs.mkdirSync('test-results',{recursive:true}); fs.writeFileSync('test-results/static-analysis.json',JSON.stringify({tool:'oxlint',passed:true}))\"",
+    "test:report": "node scripts/generate-test-report.cjs"
   },
   "dependencies": {
     "better-sqlite3": "^13.0.3",
     "electron-updater": "^6.8.11",
+    "fflate": "^0.8.4",
     "firebase": "^13.2.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-icons": "^5.7.0",
-    "react-router-dom": "^7.18.2",
-    "ws": "^8.21.3",
-    "xlsx": "^0.18.5"
+    "react-router-dom": "^7.18.8",
+    "ws": "^8.23.3"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@stryker-mutator/core": "^10.1.1",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
     "@vitejs/plugin-react": "^6.1.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "autoprefixer": "^10.5.4",
-    "electron": "^38.0.0",
-    "electron-builder": "^26.0.0",
+    "electron": "^45.8.1",
+    "electron-builder": "^26.18.0",
+    "fast-check": "^5.0.1",
     "oxlint": "^1.79.0",
     "postcss": "^8.5.26",
     "tailwindcss": "^3.4.19",
-    "vite": "^8.2.2"
+    "vite": "^8.2.2",
+    "vitest": "^5.1.2"
   },
   "main": "electron/main.cjs",
   "build": {
@@ -82,6 +96,12 @@
     ]
   },
   "overrides": {
-    "@grpc/grpc-js": "^1.13.5"
+    "node-gyp": "^13.2.0",
+    "@grpc/grpc-js": "^1.13.5",
+    "semver": "^7.8.6",
+    "tar": "^8.1.9",
+    "glob": "^15.0.5",
+    "minimatch": "^11.0.13",
+    "qs": "^6.17.2"
   }
 }

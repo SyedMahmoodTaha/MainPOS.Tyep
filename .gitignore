@@ -11,3 +11,8 @@ dist/
 *.db
 /PFLTB
 Menu.csv
+coverage/
+reports/mutation/
+.stryker-tmp/
+test-results/
+playwright-report/

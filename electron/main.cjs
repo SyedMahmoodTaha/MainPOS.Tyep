@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, nativeImage } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, nativeImage, shell } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
@@ -6,7 +6,21 @@ const os = require("node:os");
 const path = require("node:path");
 const net = require("node:net");
 const WebSocket = require("ws");
-const XLSX = require("xlsx");
+const { zipSync, strToU8 } = require("fflate");
+const {
+    appendRawPrintFinish,
+    decodeEscPosRaster,
+    encodeEscPosRaster,
+    getPrintThreshold,
+    getPrintableWidthMm,
+    isBlankRasterBitmap,
+    normalizeDotsPerLine,
+    normalizePrintDarkness,
+    normalizePrintMethod,
+    rasterBitmapToRgba,
+    trimTrailingWhiteRows,
+} = require("./print-core.cjs");
+const { sendRawToWindowsPrinter } = require("./print-spooler.cjs");
 const {
     initializeDatabase,
     defaultCatalog,
@@ -56,7 +70,9 @@ const passwordMatches = (password, account) => {
     return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
 };
 
-const sharedUserDataDir = path.join(app.getPath("appData"), "Tyep POS");
+const sharedUserDataDir = process.env.TYEP_USER_DATA
+    ? path.resolve(process.env.TYEP_USER_DATA)
+    : path.join(app.getPath("appData"), "Tyep POS");
 fs.mkdirSync(sharedUserDataDir, { recursive: true });
 if (app.getPath("userData") !== sharedUserDataDir) app.setPath("userData", sharedUserDataDir);
 
@@ -376,12 +392,11 @@ const normalizeLegacyFssaiNumber = (value) => {
     if (!text || /^f(?:a)?ssai\s*:?\s*$/i.test(text)) return "";
     return text.replace(/^f(?:a)?ssai\s*:?\s*/i, "").trim();
 };
+const normalizePaddingMm = (value, fallback) => Math.min(10, Math.max(0, Number(value ?? fallback)));
 
 const defaultBillTemplates = [
-    { id: "classic", name: "Photo-style cashier bill", layout: "lassi-shop", paperWidth: 80, alignment: "center", businessName: "Lassi Shop", tagline: "Chill the Desi Way!", headerPhoneNumber: "9611648843", fssaiNumber: "", fssaiText: "", footerPhone: "9611648843", companyName: "Yusmira Enterprises", gstNumber: "", footerText: "Thank You & Visit Again", headerText: "", fields: defaultReceiptOptions },
+    { id: "classic", name: "Photo-style cashier bill", layout: "lassi-shop", paperWidth: 80, alignment: "center", horizontalPaddingMm: 4, leftPaddingMm: 4, rightPaddingMm: 4, topPaddingMm: 3, bottomPaddingMm: 8, businessName: "Lassi Shop", tagline: "Chill the Desi Way!", headerPhoneNumber: "9611648843", fssaiNumber: "", fssaiText: "", footerPhone: "9611648843", companyName: "Yusmira Enterprises", gstNumber: "", footerText: "Thank You & Visit Again", headerText: "", fields: defaultReceiptOptions },
     { id: "kitchen-compact", kotTemplateVersion: 3, paperWidthVersion: 1, name: "Kitchen KOT 80mm", layout: "kot", paperWidth: 80, alignment: "center", dividerStyle: "dotted", fontFamily: "verdana", fontSize: 14, titleSize: 16, businessNameSize: 14, horizontalPaddingMm: 8, kotBottomFeedLines: 2, contentPadding: 12, rowSpacing: 4, cellPadding: 4, itemNameWidth: 54, quantityWidth: 16, thermalRightMargin: 3, totalSize: 17, businessName: "Lassi Shop", tagline: "", fssaiNumber: "", fssaiText: "", gstNumber: "", companyName: "", footerPhone: "", footerText: "", headerText: "", fields: { ...defaultReceiptOptions, logo: false, customerName: true, phone: false, address: false, deliveryCharges: false, parcelCharges: false, subtotal: false, itemPrice: false, total: false, discount: false, footer: false, dateTime: true, billNumber: true, billType: true, cashierName: false, tableNumber: true, businessName: true, tagline: false, fssai: false, gst: false, companyName: false, footerPhone: false }, fieldOrder: ["dateTime", "billNumber", "billType", "divider:kot-customer", "customerName", "tableNumber", "businessName", "divider:kot-items", "items", "divider:kot-notes", "note"], dividers: [{ id: "kot-customer", label: "" }, { id: "kot-items", label: "" }, { id: "kot-notes", label: "" }], fieldLabels: { dateTime: "", billNumber: "KOT -", billType: "", customerName: "Name", businessName: "Biller", tableNumber: "Table No", item: "Item", quantity: "Qty.", note: "Customer Notes" } },
-    { id: "minimal", name: "Minimal receipt", layout: "minimal", paperWidth: 80, alignment: "center", businessName: "Lassi Shop", footerText: "Thank you for visiting us", headerText: "", fields: { ...defaultReceiptOptions, logo: false, address: false, note: false, footer: false } },
-    { id: "customer", name: "Customer details", layout: "customer", paperWidth: 80, alignment: "center", businessName: "Lassi Shop", footerText: "Thank you for visiting us", headerText: "Freshly prepared for you", fields: defaultReceiptOptions },
 ];
 
 const normalizeReceiptOptions = (value = {}) => ({
@@ -444,12 +459,30 @@ const normalizeBillTemplates = (value) => {
         if (normalized.layout === "lassi-shop" && !String(saved.footerPhone || "").trim()) {
             normalized.footerPhone = "9611648843";
         }
+        if (normalized.layout === "lassi-shop") {
+            const legacyPadding = normalizePaddingMm(saved.horizontalPaddingMm, 4);
+            normalized.leftPaddingMm = Math.max(4, normalizePaddingMm(saved.leftPaddingMm, Math.max(4, legacyPadding)));
+            normalized.rightPaddingMm = Math.max(4, normalizePaddingMm(saved.rightPaddingMm, Math.max(4, legacyPadding)));
+            normalized.horizontalPaddingMm = (normalized.leftPaddingMm + normalized.rightPaddingMm) / 2;
+            normalized.topPaddingMm = normalizePaddingMm(saved.topPaddingMm, 3);
+            normalized.bottomPaddingMm = normalizePaddingMm(saved.bottomPaddingMm, 8);
+        }
         return normalized;
     });
-    if (!templates.some((template) => template.id === "kitchen-compact")) {
-        templates.push(defaultBillTemplates.find((template) => template.id === "kitchen-compact"));
+    const cashierTemplate = templates.find((template) => template.layout === "lassi-shop" || template.id === "classic");
+    const kotTemplate = templates.find((template) => template.layout === "kot" || template.id === "kitchen-compact");
+    if (cashierTemplate) {
+        cashierTemplate.id = "classic";
+        cashierTemplate.layout = "lassi-shop";
     }
-    return templates;
+    if (kotTemplate) {
+        kotTemplate.id = "kitchen-compact";
+        kotTemplate.layout = "kot";
+    }
+    return [
+        cashierTemplate || defaultBillTemplates[0],
+        kotTemplate || defaultBillTemplates[1],
+    ];
 };
 
 const createEscPosLogo = (template) => {
@@ -487,22 +520,93 @@ const createEscPosLogo = (template) => {
     ]);
 };
 
-const embedDefaultReceiptLogo = (html) => {
+const embedDefaultReceiptLogo = (html, logoDarkness = 75) => {
     const imageMarkup = html.match(/<img\b[^>]*alt="Lassi Shop logo"[^>]*>/i)?.[0];
     if (!imageMarkup) return html;
+    let updatedMarkup = imageMarkup;
     const source = imageMarkup.match(/\bsrc="([^"]*)"/i)?.[1];
-    if (!source || source.startsWith("data:image/")) return html;
-
-    const logoPath = path.join(app.getAppPath(), "dist", "Logo.png");
-    const image = nativeImage.createFromPath(logoPath);
-    if (image.isEmpty()) throw new Error("The bill logo could not be loaded. Check the Logo.png file and try again.");
-    return html.replace(imageMarkup, imageMarkup.replace(source, image.toDataURL()));
+    if (source && !source.startsWith("data:image/")) {
+        const logoPath = path.join(app.getAppPath(), "dist", "Logo.png");
+        const image = nativeImage.createFromPath(logoPath);
+        if (image.isEmpty()) throw new Error("The bill logo could not be loaded. Check the Logo.png file and try again.");
+        updatedMarkup = updatedMarkup.replace(source, image.toDataURL());
+    }
+    const brightness = (1.8 - normalizePrintDarkness(logoDarkness, 75) * 0.016).toFixed(2);
+    const styleMatch = updatedMarkup.match(/\bstyle="([^"]*)"/i);
+    if (styleMatch) {
+        updatedMarkup = updatedMarkup.replace(styleMatch[0], `style="${styleMatch[1]}; filter: brightness(${brightness})"`);
+    } else {
+        updatedMarkup = updatedMarkup.replace(/>$/, ` style="filter: brightness(${brightness})">`);
+    }
+    return html.replace(imageMarkup, updatedMarkup);
 };
 
-const renderCashierHtmlToEscPos = async (html, paperWidth) => {
+const appendPrinterLog = (entry) => {
+    const line = `${new Date().toISOString()} ${entry}\n`;
+    try {
+        fs.appendFileSync(path.join(app.getPath("userData"), "printer.log"), line, "utf8");
+    } catch (error) {
+        console.error("Could not write printer.log:", error.message);
+    }
+};
+
+const isSyncClientMode = () => {
+    const syncSettings = readSyncSettings();
+    return syncSettings.enabled && syncSettings.mode === "client";
+};
+
+const saveRasterProofImages = (captureName, width, height, raster, decodedRaster, capturedImage) => {
+    if (isSyncClientMode()) return;
+    const directory = path.join(app.getPath("userData"), "print-captures");
+    fs.mkdirSync(directory, { recursive: true });
+    const safeName = String(captureName || "receipt").replace(/[^a-z0-9_-]/gi, "-");
+    const prefix = `${Date.now()}-${safeName}-${crypto.randomUUID()}`;
+    const sentImage = nativeImage.createFromBitmap(rasterBitmapToRgba(width, height, raster), { width, height });
+    const decodedImage = nativeImage.createFromBitmap(
+        rasterBitmapToRgba(decodedRaster.width, decodedRaster.height, decodedRaster.bitmap),
+        { width: decodedRaster.width, height: decodedRaster.height },
+    );
+    fs.writeFileSync(path.join(directory, `${prefix}-capture.png`), capturedImage.toPNG());
+    fs.writeFileSync(path.join(directory, `${prefix}-sent.png`), sentImage.toPNG());
+    fs.writeFileSync(path.join(directory, `${prefix}-decoded.png`), decodedImage.toPNG());
+
+    const sentFiles = fs.readdirSync(directory)
+        .filter((name) => name.endsWith("-sent.png"))
+        .sort()
+        .reverse();
+    for (const oldSentFile of sentFiles.slice(20)) {
+        const oldPrefix = oldSentFile.slice(0, -"-sent.png".length);
+        for (const suffix of ["-capture.png", "-sent.png", "-decoded.png"]) {
+            const oldFile = path.join(directory, `${oldPrefix}${suffix}`);
+            if (fs.existsSync(oldFile)) fs.unlinkSync(oldFile);
+        }
+    }
+};
+
+const saveWindowsPrintProof = (destination, image) => {
+    if (isSyncClientMode()) return;
+    const directory = path.join(app.getPath("userData"), "print-captures");
+    fs.mkdirSync(directory, { recursive: true });
+    const prefix = `${Date.now()}-${destination}-${crypto.randomUUID()}`;
+    fs.writeFileSync(path.join(directory, `${prefix}-windows-driver.png`), image.toPNG());
+    const savedProofs = fs.readdirSync(directory)
+        .filter((name) => name.endsWith("-windows-driver.png"))
+        .sort()
+        .reverse();
+    for (const oldProof of savedProofs.slice(20)) fs.unlinkSync(path.join(directory, oldProof));
+};
+
+const renderCashierHtmlToEscPos = async (html, paperWidth, pageWidthMm, hasBottomFeedSpace, captureName = "", includeFinish = true, dotsPerLine, printDarkness = 50) => {
     const rollWidth = Number(paperWidth) === 58 ? 58 : 80;
-    const viewportWidth = Math.round((rollWidth / 25.4) * 96);
-    const printerWidth = rollWidth === 58 ? 384 : 576;
+    const printerWidth = normalizeDotsPerLine(dotsPerLine, rollWidth === 58 ? 384 : 576);
+    if (rollWidth === 58 && printerWidth !== 384) {
+        throw new Error("A 58 mm bill must use 384 dots per line. Change the printer setting and try again.");
+    }
+    const printableWidthMm = getPrintableWidthMm(printerWidth);
+    const pageWidth = Number(pageWidthMm) || (rollWidth === 58 ? 58 : 80);
+    const viewportWidth = Math.round((pageWidth / 25.4) * 96);
+    const captureX = Math.round((((pageWidth - printableWidthMm) / 2) / 25.4) * 96);
+    const captureWidth = Math.round((printableWidthMm / 25.4) * 96);
     const printWindow = new BrowserWindow({
         show: false,
         frame: false,
@@ -544,22 +648,27 @@ const renderCashierHtmlToEscPos = async (html, paperWidth) => {
         printWindow.setContentSize(viewportWidth, pageHeight);
         await new Promise((resolve) => setTimeout(resolve, 50));
         const capturedImage = await printWindow.webContents.capturePage({
-            x: 0,
+            x: captureX,
             y: 0,
-            width: viewportWidth,
+            width: captureWidth,
             height: pageHeight,
         });
         if (capturedImage.isEmpty()) throw new Error("Could not capture the cashier bill image.");
 
         const resizedImage = capturedImage.resize({ width: printerWidth, quality: "best" });
-        const { width, height } = resizedImage.getSize();
-        const bitmap = resizedImage.toBitmap();
-        if (width !== printerWidth || height <= 0 || bitmap.length < width * height * 4) {
+        const { width, height: originalHeight } = resizedImage.getSize();
+        const renderedBitmap = resizedImage.toBitmap();
+        if (width !== printerWidth || originalHeight <= 0 || renderedBitmap.length < width * originalHeight * 4) {
             throw new Error("Could not convert the cashier bill to the printer's image format.");
         }
+        if (isBlankRasterBitmap(renderedBitmap, printerWidth)) {
+            throw new Error("The rendered bill is blank. It was not sent to the printer.");
+        }
+        const { height, bitmap } = trimTrailingWhiteRows(renderedBitmap, width, 64);
 
         const bytesPerRow = Math.ceil(width / 8);
         const raster = Buffer.alloc(bytesPerRow * height);
+        const threshold = getPrintThreshold(printDarkness);
         let currentErrors = new Float32Array(width + 2);
         let nextErrors = new Float32Array(width + 2);
 
@@ -573,7 +682,7 @@ const renderCashierHtmlToEscPos = async (html, paperWidth) => {
                 const luminance = (red * 0.299 + green * 0.587 + blue * 0.114) * alpha + 255 * (1 - alpha);
                 const errorIndex = x + 1;
                 const adjustedLuminance = Math.min(255, Math.max(0, luminance + currentErrors[errorIndex]));
-                const quantized = adjustedLuminance < 160 ? 0 : 255;
+                const quantized = adjustedLuminance < threshold ? 0 : 255;
                 const error = adjustedLuminance - quantized;
 
                 if (quantized === 0) raster[y * bytesPerRow + Math.floor(x / 8)] |= 0x80 >> (x % 8);
@@ -588,21 +697,22 @@ const renderCashierHtmlToEscPos = async (html, paperWidth) => {
             nextErrors.fill(0);
         }
 
-        const strips = [];
-        for (let row = 0; row < height; row += 256) {
-            const stripRows = Math.min(256, height - row);
-            const stripBytes = raster.subarray(row * bytesPerRow, (row + stripRows) * bytesPerRow);
-            strips.push(Buffer.from([
-                0x1d, 0x76, 0x30, 0x00,
-                bytesPerRow & 0xff, (bytesPerRow >> 8) & 0xff,
-                stripRows & 0xff, (stripRows >> 8) & 0xff,
-            ]), stripBytes);
+        const rasterCommands = encodeEscPosRaster(width, height, raster);
+        const decodedRaster = decodeEscPosRaster(rasterCommands);
+        if (decodedRaster.width !== width || decodedRaster.height !== height || !decodedRaster.bitmap.equals(raster)) {
+            throw new Error("The printer image did not match the ESC/POS data. It was not sent.");
         }
+        saveRasterProofImages(captureName, width, height, raster, decodedRaster, resizedImage);
 
         return Buffer.concat([
             Buffer.from([0x1b, 0x40]),
-            ...strips,
-            Buffer.from([0x1b, 0x64, 0x03, 0x1d, 0x56, 0x00]),
+            rasterCommands,
+            ...(includeFinish
+                ? [
+                    ...(hasBottomFeedSpace ? [] : [Buffer.from([0x1b, 0x64, 0x03])]),
+                    Buffer.from([0x1d, 0x56, 0x00]),
+                ]
+                : []),
         ]);
     } finally {
         if (!printWindow.isDestroyed()) printWindow.close();
@@ -612,24 +722,48 @@ const renderCashierHtmlToEscPos = async (html, paperWidth) => {
 const readPrinterSettings = () => {
     try {
         const saved = JSON.parse(fs.readFileSync(settingsPath(), "utf8"));
+        const rawSelectedIds = saved?.selectedBillTemplateIds || {
+            kitchen: saved?.selectedBillTemplateId === "kitchen-compact" ? "kitchen-compact" : "kitchen-compact",
+            cashier: saved?.selectedBillTemplateId === "kitchen-compact" ? "classic" : (saved?.selectedBillTemplateId || "classic"),
+        };
+        const selectedBillTemplateIds = {
+            kitchen: rawSelectedIds.kitchen === "kitchen-compact" ? "kitchen-compact" : "kitchen-compact",
+            cashier: rawSelectedIds.cashier === "classic" ? "classic" : "classic",
+        };
+        const billTemplates = normalizeBillTemplates(saved?.billTemplates);
+        const getDefaultDots = (destination) => {
+            const template = billTemplates.find((entry) => entry.id === selectedBillTemplateIds[destination]);
+            return template?.paperWidth === 58 ? 384 : 576;
+        };
         return {
             kitchen: normalizePrinterSetting(saved?.kitchen),
             cashier: normalizePrinterSetting(saved?.cashier),
+            dotsPerLine: {
+                kitchen: normalizeDotsPerLine(saved?.dotsPerLine?.kitchen, getDefaultDots("kitchen")),
+                cashier: normalizeDotsPerLine(saved?.dotsPerLine?.cashier, getDefaultDots("cashier")),
+            },
+            printDarkness: normalizePrintDarkness(saved?.printDarkness),
+            logoDarkness: normalizePrintDarkness(saved?.logoDarkness, 75),
             receiptOptions: normalizeReceiptOptions(saved?.receiptOptions || saved?.options),
-            billTemplates: normalizeBillTemplates(saved?.billTemplates),
-            selectedBillTemplateId: saved?.selectedBillTemplateId || "classic",
-            selectedBillTemplateIds: saved?.selectedBillTemplateIds || { kitchen: "kitchen-compact", cashier: "classic" },
+            billTemplates,
+            selectedBillTemplateId: "classic",
+            selectedBillTemplateIds,
             printCashierToKitchen: saved?.printCashierToKitchen === true,
+            printMethod: normalizePrintMethod(saved?.printMethod),
         };
     } catch {
         return {
             kitchen: normalizePrinterSetting(process.env.PFL_KITCHEN_PRINTER || ""),
             cashier: normalizePrinterSetting(process.env.PFL_CASHIER_PRINTER || ""),
+            dotsPerLine: { kitchen: 576, cashier: 576 },
+            printDarkness: 50,
+            logoDarkness: 75,
             receiptOptions: normalizeReceiptOptions(),
             billTemplates: defaultBillTemplates,
             selectedBillTemplateId: "classic",
             selectedBillTemplateIds: { kitchen: "kitchen-compact", cashier: "classic" },
             printCashierToKitchen: false,
+            printMethod: "direct",
         };
     }
 };
@@ -639,28 +773,30 @@ const resolvePrinterSetting = async (event, destination) => {
     if (configured && (typeof configured === "string" ? configured.trim() : configured.host)) {
         return configured;
     }
-    if (!event?.sender?.getPrintersAsync) {
-        throw new Error(`No ${destination} printer is selected, and Windows could not find a default printer. Choose one in Printer Settings.`);
-    }
-    const printers = await event.sender.getPrintersAsync();
-    const defaultPrinter = printers.find((candidate) => candidate.isDefault);
-    const defaultPrinterName = defaultPrinter?.name || defaultPrinter?.displayName || "";
-    if (!defaultPrinterName) {
-        throw new Error(`No ${destination} printer is selected, and Windows has no default printer. Choose one in Printer Settings.`);
-    }
-    return defaultPrinterName;
+    throw new Error(`No bill printer chosen. Select the ${destination} printer and press Save.`);
 };
 
 const writePrinterSettings = (settings) => {
     const current = readPrinterSettings();
+    const rawSelectedIds = settings?.selectedBillTemplateIds || current.selectedBillTemplateIds;
     const normalized = {
         kitchen: normalizePrinterSetting(settings?.kitchen),
         cashier: normalizePrinterSetting(settings?.cashier),
+        dotsPerLine: {
+            kitchen: normalizeDotsPerLine(settings?.dotsPerLine?.kitchen, current.dotsPerLine?.kitchen),
+            cashier: normalizeDotsPerLine(settings?.dotsPerLine?.cashier, current.dotsPerLine?.cashier),
+        },
+        printDarkness: normalizePrintDarkness(settings?.printDarkness ?? current.printDarkness),
+        logoDarkness: normalizePrintDarkness(settings?.logoDarkness ?? current.logoDarkness, 75),
         receiptOptions: normalizeReceiptOptions(settings?.receiptOptions || settings?.options),
         billTemplates: normalizeBillTemplates(settings?.billTemplates || current.billTemplates),
-        selectedBillTemplateId: settings?.selectedBillTemplateId || current.selectedBillTemplateId || "classic",
-        selectedBillTemplateIds: settings?.selectedBillTemplateIds || current.selectedBillTemplateIds || { kitchen: "kitchen-compact", cashier: "classic" },
+        selectedBillTemplateId: "classic",
+        selectedBillTemplateIds: {
+            kitchen: "kitchen-compact",
+            cashier: rawSelectedIds?.cashier === "classic" ? "classic" : "classic",
+        },
         printCashierToKitchen: settings?.printCashierToKitchen ?? current.printCashierToKitchen ?? false,
+        printMethod: normalizePrintMethod(settings?.printMethod ?? current.printMethod),
     };
     fs.writeFileSync(settingsPath(), JSON.stringify(normalized, null, 2));
     return normalized;
@@ -976,6 +1112,39 @@ const sendToNetworkPrinter = (printer, receiptBytes) => new Promise((resolve, re
     socket.on("error", (error) => reject(new Error(`Could not connect to printer ${printer.host}:${printer.port || 9100}: ${error.message}`)));
 });
 
+const escapeXml = (value) => String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+
+const createWorksheetXml = (rows) => {
+    const sheetRows = rows.map((row, rowIndex) => {
+        const cells = row.map((value, columnIndex) => {
+            const column = String.fromCharCode(65 + (columnIndex % 26));
+            const reference = `${column}${rowIndex + 1}`;
+            if (typeof value === "number" && Number.isFinite(value)) {
+                return `<c r="${reference}" t="n"><v>${value}</v></c>`;
+            }
+            return `<c r="${reference}" t="inlineStr"><is><t>${escapeXml(value)}</t></is></c>`;
+        }).join("");
+        return `<row r="${rowIndex + 1}">${cells}</row>`;
+    }).join("");
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${sheetRows}</sheetData></worksheet>`;
+};
+
+const createSalesXlsxBuffer = (overviewRows, salesRows) => {
+    const files = {
+        "[Content_Types].xml": `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`,
+        "_rels/.rels": `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+        "xl/workbook.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Overview" sheetId="1" r:id="rId1"/><sheet name="Recent Orders" sheetId="2" r:id="rId2"/></sheets></workbook>`,
+        "xl/_rels/workbook.xml.rels": `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>`,
+        "xl/worksheets/sheet1.xml": createWorksheetXml(overviewRows),
+        "xl/worksheets/sheet2.xml": createWorksheetXml(salesRows),
+    };
+    return Buffer.from(zipSync(Object.fromEntries(Object.entries(files).map(([name, xml]) => [name, strToU8(xml)]))));
+};
+
 const isIpAddress = (value) => /^\d{1,3}(?:\.\d{1,3}){3}$/.test(value);
 
 let syncWebSocketServer = null;
@@ -1055,11 +1224,15 @@ const createSyncSnapshot = (ackUpdateId = "") => {
         })),
         shopStaff: readShopStaff(),
         printerSettings: {
+            dotsPerLine: printerSettings.dotsPerLine,
+            printDarkness: printerSettings.printDarkness,
+            logoDarkness: printerSettings.logoDarkness,
             receiptOptions: printerSettings.receiptOptions,
             billTemplates: printerSettings.billTemplates,
             selectedBillTemplateId: printerSettings.selectedBillTemplateId,
             selectedBillTemplateIds: printerSettings.selectedBillTemplateIds,
             printCashierToKitchen: printerSettings.printCashierToKitchen,
+            printMethod: printerSettings.printMethod,
         },
     };
 };
@@ -1105,6 +1278,8 @@ const applySyncSnapshot = (snapshot) => {
         ...snapshot.printerSettings,
         kitchen: localPrinterSettings.kitchen,
         cashier: localPrinterSettings.cashier,
+        dotsPerLine: snapshot.printerSettings.dotsPerLine,
+        printMethod: localPrinterSettings.printMethod,
     });
     return createSyncSnapshot();
 };
@@ -1171,6 +1346,7 @@ const applyClientSyncUpdate = (payload) => {
             ...payload.settings,
             kitchen: current.kitchen,
             cashier: current.cashier,
+            dotsPerLine: payload.settings.dotsPerLine || current.dotsPerLine,
         });
     } else {
         return false;
@@ -1335,19 +1511,42 @@ const printOrder = async (event, payload = {}) => {
     if (typeof html !== "string" || !html.trim()) {
         throw new Error("This bill is empty, so it was not printed. Check the bill layout and try again.");
     }
-    const printHtml = embedDefaultReceiptLogo(html);
+    const savedSettings = readPrinterSettings();
+    const printHtml = embedDefaultReceiptLogo(html, savedSettings.logoDarkness);
+    if (process.env.CI === "true" && process.env.TYEP_FAKE_PRINTERS === "1") {
+        const outputDirectory = path.join(app.getPath("userData"), "fake-printer-spool");
+        fs.mkdirSync(outputDirectory, { recursive: true });
+        const outputPath = path.join(outputDirectory, `${Date.now()}-${crypto.randomUUID()}.json`);
+        fs.writeFileSync(outputPath, JSON.stringify({
+            destination,
+            templateDestination: layoutDestination,
+            paperWidth,
+            order,
+            html: printHtml,
+        }));
+        return true;
+    }
     const printer = await resolvePrinterSetting(event, destination);
     const networkPrinter = typeof printer === "object" && printer && printer.host
         ? { host: printer.host, port: Number(printer.port) || 9100 }
         : null;
+    const templateId = savedSettings.selectedBillTemplateIds?.[layoutDestination] || savedSettings.selectedBillTemplateId;
+    const selectedTemplate = savedSettings.billTemplates.find((template) => template.id === templateId) || savedSettings.billTemplates[0];
+    const usesCashierReceiptLayout = layoutDestination === "cashier" && selectedTemplate.layout === "lassi-shop";
 
     if (networkPrinter) {
         if (!networkPrinter.host) throw new Error(`No ${destination} printer IP configured.`);
-        const savedSettings = readPrinterSettings();
-        const templateId = savedSettings.selectedBillTemplateIds?.[layoutDestination] || savedSettings.selectedBillTemplateId;
-        const selectedTemplate = savedSettings.billTemplates.find((template) => template.id === templateId) || savedSettings.billTemplates[0];
         const receiptBytes = layoutDestination === "cashier"
-            ? await renderCashierHtmlToEscPos(printHtml, paperWidth || selectedTemplate.paperWidth)
+            ? await renderCashierHtmlToEscPos(
+                printHtml,
+                paperWidth || selectedTemplate.paperWidth,
+                usesCashierReceiptLayout && Number(paperWidth || selectedTemplate.paperWidth) !== 58 ? 79 : Number(paperWidth || selectedTemplate.paperWidth),
+                usesCashierReceiptLayout,
+                `${layoutDestination}-ethernet`,
+                true,
+                savedSettings.dotsPerLine?.[destination],
+                savedSettings.printDarkness,
+            )
             : createEscPosReceipt(order, destination, selectedTemplate);
         return sendToNetworkPrinter(networkPrinter, receiptBytes);
     }
@@ -1357,7 +1556,40 @@ const printOrder = async (event, payload = {}) => {
         throw new Error(`No ${destination} printer is available. Connect a printer or choose one in Printer Settings.`);
     }
 
-    const widthMm = Number(paperWidth) === 58 ? 58 : 80;
+    if (savedSettings.printMethod !== "windows") {
+        try {
+            let receiptBytes;
+            if (layoutDestination === "cashier") {
+                const rasterBytes = await renderCashierHtmlToEscPos(
+                    printHtml,
+                    paperWidth || selectedTemplate.paperWidth,
+                    usesCashierReceiptLayout && Number(paperWidth || selectedTemplate.paperWidth) !== 58 ? 79 : Number(paperWidth || selectedTemplate.paperWidth),
+                    usesCashierReceiptLayout,
+                    `${layoutDestination}-direct`,
+                    false,
+                    savedSettings.dotsPerLine?.[destination],
+                    savedSettings.printDarkness,
+                );
+                receiptBytes = appendRawPrintFinish(rasterBytes.subarray(2));
+            } else {
+                const textBytes = createEscPosReceipt(order, destination, selectedTemplate);
+                const cutIndex = textBytes.lastIndexOf(Buffer.from([0x1d, 0x56, 0x00]));
+                const coreBytes = cutIndex >= 0 ? textBytes.subarray(2, cutIndex) : textBytes.subarray(2);
+                receiptBytes = appendRawPrintFinish(coreBytes);
+            }
+            appendPrinterLog(`DIRECT printer="${deviceName}" destination=${layoutDestination} bytes=${receiptBytes.length} status=writing`);
+            const result = await sendRawToWindowsPrinter(deviceName, receiptBytes);
+            appendPrinterLog(`DIRECT printer="${deviceName}" destination=${layoutDestination} bytes=${receiptBytes.length} status=success`);
+            return result;
+        } catch (error) {
+            appendPrinterLog(`DIRECT printer="${deviceName}" destination=${layoutDestination} status=failed reason=${error.message}`);
+            throw error instanceof Error
+                ? error
+                : new Error(`Could not print directly to "${deviceName}". ${String(error)}`);
+        }
+    }
+
+    const widthMm = Number(paperWidth) === 58 ? 58 : usesCashierReceiptLayout ? 79 : 80;
     const printWindow = new BrowserWindow({
         show: false,
         frame: false,
@@ -1402,6 +1634,14 @@ const printOrder = async (event, payload = {}) => {
         if (!Number.isFinite(pageHeightPx) || pageHeightPx <= 0) {
             throw new Error("Could not measure the bill. It was not printed.");
         }
+        printWindow.setContentSize(
+            Math.round((widthMm / 25.4) * 96),
+            Math.max(pageHeightPx, 300),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        const proof = await printWindow.webContents.capturePage();
+        if (proof.isEmpty()) throw new Error("Could not save the bill picture, so it was not sent to the printer.");
+        saveWindowsPrintProof(layoutDestination, proof);
         const pageWidthMicrons = widthMm * 1000;
         const pageHeightMicrons = Math.max(30000, Math.ceil((pageHeightPx * 25400) / 96) + 2000);
         console.info(`Printing ${destination} bill to "${deviceName}": measured ${pageHeightPx}px; page ${pageWidthMicrons}x${pageHeightMicrons} microns.`);
@@ -1414,9 +1654,11 @@ const printOrder = async (event, payload = {}) => {
         return await new Promise((resolve, reject) => {
             printWindow.webContents.print(printOptions, (success, failureReason) => {
                 if (!success) {
+                    appendPrinterLog(`WINDOWS_DRIVER printer="${deviceName}" pageWidthMicrons=${pageWidthMicrons} pageHeightMicrons=${pageHeightMicrons} status=failed reason=${failureReason || "unknown"}`);
                     reject(new Error(failureReason || `Could not print to "${deviceName}". Check the printer and its paper-size settings.`));
                     return;
                 }
+                appendPrinterLog(`WINDOWS_DRIVER printer="${deviceName}" pageWidthMicrons=${pageWidthMicrons} pageHeightMicrons=${pageHeightMicrons} status=success`);
                 resolve({ printer: deviceName });
             });
         });
@@ -1607,6 +1849,12 @@ app.whenReady().then(() => {
     ipcMain.handle("tyep:set-users", setManagedUsers);
     ipcMain.handle("tyep:print-order", printOrder);
     ipcMain.handle("tyep:get-printers", async (event) => {
+        if (process.env.CI === "true" && process.env.TYEP_FAKE_PRINTERS === "1") {
+            return [
+                { name: "Tyep Fake Cashier", status: 0 },
+                { name: "Tyep Fake Kitchen", status: 0 },
+            ];
+        }
         try {
             return await event.sender.getPrintersAsync();
         } catch {
@@ -1615,17 +1863,33 @@ app.whenReady().then(() => {
     });
     ipcMain.handle("tyep:get-printer-settings", () => {
         const saved = readPrinterSettings();
-        return { kitchen: saved.kitchen, cashier: saved.cashier, receiptOptions: saved.receiptOptions, billTemplates: saved.billTemplates, selectedBillTemplateId: saved.selectedBillTemplateId, selectedBillTemplateIds: saved.selectedBillTemplateIds, printCashierToKitchen: saved.printCashierToKitchen };
+        return { kitchen: saved.kitchen, cashier: saved.cashier, dotsPerLine: saved.dotsPerLine, printDarkness: saved.printDarkness, logoDarkness: saved.logoDarkness, receiptOptions: saved.receiptOptions, billTemplates: saved.billTemplates, selectedBillTemplateId: saved.selectedBillTemplateId, selectedBillTemplateIds: saved.selectedBillTemplateIds, printCashierToKitchen: saved.printCashierToKitchen, printMethod: saved.printMethod };
+    });
+    ipcMain.handle("tyep:open-last-print-picture", async () => {
+        const directory = path.join(app.getPath("userData"), "print-captures");
+        if (!fs.existsSync(directory)) throw new Error("No saved bill picture is available yet. Print a bill first.");
+        const latest = fs.readdirSync(directory, { withFileTypes: true })
+            .filter((entry) => entry.isFile() && (entry.name.endsWith("-sent.png") || entry.name.endsWith("-windows-driver.png")))
+            .map((entry) => path.join(directory, entry.name))
+            .sort((left, right) => fs.statSync(right).mtimeMs - fs.statSync(left).mtimeMs)[0];
+        if (!latest) throw new Error("No saved bill picture is available yet. Print a bill first.");
+        const error = await shell.openPath(latest);
+        if (error) throw new Error(`Could not open the saved bill picture. ${error}`);
+        return true;
     });
     ipcMain.handle("tyep:set-printer-settings", (event, settings) => {
         const saved = writePrinterSettings({
             kitchen: settings?.kitchen || "",
             cashier: settings?.cashier || "",
+            dotsPerLine: settings?.dotsPerLine,
+            printDarkness: settings?.printDarkness,
+            logoDarkness: settings?.logoDarkness,
             receiptOptions: settings?.receiptOptions || settings?.options || {},
             billTemplates: settings?.billTemplates,
             selectedBillTemplateId: settings?.selectedBillTemplateId,
             selectedBillTemplateIds: settings?.selectedBillTemplateIds,
             printCashierToKitchen: settings?.printCashierToKitchen,
+            printMethod: settings?.printMethod,
         });
         if (readSyncSettings().mode !== "client") broadcastSyncState();
         return saved;
@@ -1634,25 +1898,24 @@ app.whenReady().then(() => {
         requireAuthenticatedUser(event, ["Admin"]);
         try {
             const rows = Array.isArray(payload.orders) ? payload.orders : [];
-            const workbook = XLSX.utils.book_new();
-            const overviewSheet = XLSX.utils.json_to_sheet([
-                { Metric: "Total Revenue", Value: rows.reduce((sum, order) => sum + Number(order.total || 0), 0) },
-                { Metric: "Total Orders", Value: rows.length },
-                { Metric: "Average Order Value", Value: rows.length ? rows.reduce((sum, order) => sum + Number(order.total || 0), 0) / rows.length : 0 },
-            ]);
-            XLSX.utils.book_append_sheet(workbook, overviewSheet, "Overview");
-
-            const salesSheet = XLSX.utils.json_to_sheet(rows.map((order) => ({
-                OrderNumber: order.orderNumber || "",
-                CreatedAt: order.createdAt || "",
-                OrderType: order.orderType || "Walk-in",
-                Table: order.orderDetails?.tableNumber || order.table || "",
-                Status: order.status || "saved",
-                Total: Number(order.total || 0),
-            })));
-            XLSX.utils.book_append_sheet(workbook, salesSheet, "Recent Orders");
-
-            const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
+            const overview = [
+                ["Metric", "Value"],
+                ["Total Revenue", rows.reduce((sum, order) => sum + Number(order.total || 0), 0)],
+                ["Total Orders", rows.length],
+                ["Average Order Value", rows.length ? rows.reduce((sum, order) => sum + Number(order.total || 0), 0) / rows.length : 0],
+            ];
+            const sales = [
+                ["OrderNumber", "CreatedAt", "OrderType", "Table", "Status", "Total"],
+                ...rows.map((order) => [
+                    order.orderNumber || "",
+                    order.createdAt || "",
+                    order.orderType || "Walk-in",
+                    order.orderDetails?.tableNumber || order.table || "",
+                    order.status || "saved",
+                    Number(order.total || 0),
+                ]),
+            ];
+            const buffer = createSalesXlsxBuffer(overview, sales);
             const { canceled, filePath } = await dialog.showSaveDialog({
                 title: "Export sales report",
                 defaultPath: path.join(app.getPath("downloads"), "tyep-sales-report.xlsx"),

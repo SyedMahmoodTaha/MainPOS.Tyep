@@ -1,0 +1,16 @@
+name: windows-test-build
+
+on:
+  push:
+    branches:
+      - "**"
+  schedule:
+    - cron: "30 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-windows-build:
+    uses: ./.github/workflows/windows-verification.yml

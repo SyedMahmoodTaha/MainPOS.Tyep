@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld("tyepDesktop", {
     getPrinters: () => ipcRenderer.invoke("tyep:get-printers"),
     getPrinterSettings: () => ipcRenderer.invoke("tyep:get-printer-settings"),
     setPrinterSettings: (settings) => ipcRenderer.invoke("tyep:set-printer-settings", settings),
+    openLastPrintPicture: () => ipcRenderer.invoke("tyep:open-last-print-picture"),
     exportSalesReport: (payload) => ipcRenderer.invoke("tyep:export-sales-report", payload),
     getCatalog: () => ipcRenderer.invoke("tyep:get-catalog"),
     saveCatalog: (catalog) => ipcRenderer.invoke("tyep:save-catalog", catalog),

@@ -51,6 +51,12 @@ export const DEFAULT_FIELD_LABELS = {
 const allFields = BILL_FIELD_DEFINITIONS.reduce((fields, field) => ({ ...fields, [field.key]: true }), {});
 const defaultFieldOrder = BILL_FIELD_DEFINITIONS.map((field) => field.key);
 const customElementTypes = new Set(["field", "text", "divider", "logo"]);
+const clampPaddingMm = (value, fallback) => {
+    const number = Number(value);
+    if (Number.isFinite(number)) return Math.min(10, Math.max(0, number));
+    const safeFallback = Number(fallback);
+    return Math.min(10, Math.max(0, Number.isFinite(safeFallback) ? safeFallback : 0));
+};
 
 const normalizeLegacyFssaiNumber = (value) => {
     const text = String(value || "").trim();
@@ -76,50 +82,59 @@ const normalizeCustomElements = (elements = []) => (Array.isArray(elements) ? el
         bold: element.bold !== false,
     }));
 
-export const createBillTemplate = (overrides = {}) => ({
-    id: overrides.id || `template-${Date.now()}`,
-    name: overrides.name || "New bill layout",
-    layout: overrides.layout || "classic",
-    kotTemplateVersion: Number(overrides.kotTemplateVersion) || (overrides.layout === "kot" ? 3 : undefined),
-    paperWidthVersion: Number(overrides.paperWidthVersion) || 1,
-    paperWidth: Number(overrides.paperWidth) || 80,
-    alignment: overrides.alignment || "center",
-    fontFamily: overrides.fontFamily || "verdana",
-    fontSize: Math.min(24, Math.max(10, Number(overrides.fontSize) || 14)),
-    horizontalPaddingMm: Math.min(8, Math.max(0, Number(overrides.horizontalPaddingMm ?? 3))),
-    kotBottomFeedLines: Math.min(20, Math.max(0, Number(overrides.kotBottomFeedLines ?? 0))),
-    contentPadding: Math.min(16, Math.max(0, Number(overrides.contentPadding ?? 8))),
-    lineHeight: Math.min(2, Math.max(1, Number(overrides.lineHeight) || 1.35)),
-    rowSpacing: Math.min(12, Math.max(0, Number(overrides.rowSpacing ?? 4))),
-    cellPadding: Math.min(8, Math.max(0, Number(overrides.cellPadding ?? 4))),
-    itemNameWidth: Math.min(70, Math.max(30, Number(overrides.itemNameWidth ?? 54))),
-    quantityWidth: Math.min(30, Math.max(10, Number(overrides.quantityWidth ?? 16))),
-    dividerStyle: ["dotted", "dashed", "solid", "double", "none"].includes(overrides.dividerStyle) ? overrides.dividerStyle : "dashed",
-    titleText: overrides.titleText || "",
-    titleSize: Math.min(28, Math.max(10, Number(overrides.titleSize) || 16)),
-    thermalRightMargin: Math.min(5, Math.max(0, Number(overrides.thermalRightMargin ?? 2))),
-    businessName: overrides.businessName ?? "Lassi Shop",
-    businessNameSize: Math.min(32, Math.max(12, Number(overrides.businessNameSize) || 19)),
-    tagline: overrides.tagline ?? "Chill the Desi Way!",
-    headerPhoneNumber: overrides.headerPhoneNumber ?? "9611648843",
-    fssaiNumber: typeof overrides.fssaiNumber === "string"
-        ? overrides.fssaiNumber
-        : normalizeLegacyFssaiNumber(overrides.fssaiText),
-    fssaiText: overrides.fssaiText ?? "",
-    gstNumber: overrides.gstNumber ?? "",
-    companyName: overrides.companyName ?? "Yusmira Enterprises",
-    footerPhone: overrides.footerPhone ?? "9611648843",
-    totalSize: Math.min(28, Math.max(12, Number(overrides.totalSize) || 17)),
-    boldTotal: overrides.boldTotal !== false,
-    logoDataUrl: typeof overrides.logoDataUrl === "string" ? overrides.logoDataUrl : "",
-    footerText: overrides.footerText ?? (overrides.id === "classic" ? "Thank You & Visit Again" : "Thank you for visiting us"),
-    headerText: overrides.headerText ?? "",
-    fields: { ...allFields, ...(overrides.fields || {}) },
-    fieldLabels: { ...DEFAULT_FIELD_LABELS, ...(overrides.fieldLabels || {}) },
-    fieldOrder: Array.isArray(overrides.fieldOrder) ? overrides.fieldOrder : defaultFieldOrder,
-    dividers: Array.isArray(overrides.dividers) ? overrides.dividers : [],
-    customElements: normalizeCustomElements(overrides.customElements),
-});
+export const createBillTemplate = (overrides = {}) => {
+    const isCashierLayout = overrides.layout === "lassi-shop";
+    const horizontalPaddingMm = clampPaddingMm(overrides.horizontalPaddingMm, isCashierLayout ? 4 : 3);
+    const cashierSidePaddingMm = isCashierLayout ? Math.max(4, horizontalPaddingMm) : horizontalPaddingMm;
+    return {
+        id: overrides.id || `template-${Date.now()}`,
+        name: overrides.name || "New bill layout",
+        layout: overrides.layout || "classic",
+        kotTemplateVersion: Number(overrides.kotTemplateVersion) || (overrides.layout === "kot" ? 3 : undefined),
+        paperWidthVersion: Number(overrides.paperWidthVersion) || 1,
+        paperWidth: Number(overrides.paperWidth) || 80,
+        alignment: overrides.alignment || "center",
+        fontFamily: overrides.fontFamily || "verdana",
+        fontSize: Math.min(24, Math.max(10, Number(overrides.fontSize) || 14)),
+        horizontalPaddingMm,
+        leftPaddingMm: clampPaddingMm(overrides.leftPaddingMm, cashierSidePaddingMm),
+        rightPaddingMm: clampPaddingMm(overrides.rightPaddingMm, cashierSidePaddingMm),
+        topPaddingMm: clampPaddingMm(overrides.topPaddingMm, isCashierLayout ? 3 : 2),
+        bottomPaddingMm: clampPaddingMm(overrides.bottomPaddingMm, isCashierLayout ? 8 : 2),
+        kotBottomFeedLines: Math.min(20, Math.max(0, Number(overrides.kotBottomFeedLines ?? 0))),
+        contentPadding: Math.min(16, Math.max(0, Number(overrides.contentPadding ?? 8))),
+        lineHeight: Math.min(2, Math.max(1, Number(overrides.lineHeight) || 1.35)),
+        rowSpacing: Math.min(12, Math.max(0, Number(overrides.rowSpacing ?? 4))),
+        cellPadding: Math.min(8, Math.max(0, Number(overrides.cellPadding ?? 4))),
+        itemNameWidth: Math.min(70, Math.max(30, Number(overrides.itemNameWidth ?? 54))),
+        quantityWidth: Math.min(30, Math.max(10, Number(overrides.quantityWidth ?? 16))),
+        dividerStyle: ["dotted", "dashed", "solid", "double", "none"].includes(overrides.dividerStyle) ? overrides.dividerStyle : "dashed",
+        titleText: overrides.titleText || "",
+        titleSize: Math.min(28, Math.max(10, Number(overrides.titleSize) || 16)),
+        thermalRightMargin: Math.min(5, Math.max(0, Number(overrides.thermalRightMargin ?? 2))),
+        businessName: overrides.businessName ?? "Lassi Shop",
+        businessNameSize: Math.min(32, Math.max(12, Number(overrides.businessNameSize) || 19)),
+        tagline: overrides.tagline ?? "Chill the Desi Way!",
+        headerPhoneNumber: overrides.headerPhoneNumber ?? "9611648843",
+        fssaiNumber: typeof overrides.fssaiNumber === "string"
+            ? overrides.fssaiNumber
+            : normalizeLegacyFssaiNumber(overrides.fssaiText),
+        fssaiText: overrides.fssaiText ?? "",
+        gstNumber: overrides.gstNumber ?? "",
+        companyName: overrides.companyName ?? "Yusmira Enterprises",
+        footerPhone: overrides.footerPhone ?? "9611648843",
+        totalSize: Math.min(28, Math.max(12, Number(overrides.totalSize) || 17)),
+        boldTotal: overrides.boldTotal !== false,
+        logoDataUrl: typeof overrides.logoDataUrl === "string" ? overrides.logoDataUrl : "",
+        footerText: overrides.footerText ?? (overrides.id === "classic" ? "Thank You & Visit Again" : "Thank you for visiting us"),
+        headerText: overrides.headerText ?? "",
+        fields: { ...allFields, ...(overrides.fields || {}) },
+        fieldLabels: { ...DEFAULT_FIELD_LABELS, ...(overrides.fieldLabels || {}) },
+        fieldOrder: Array.isArray(overrides.fieldOrder) ? overrides.fieldOrder : defaultFieldOrder,
+        dividers: Array.isArray(overrides.dividers) ? overrides.dividers : [],
+        customElements: normalizeCustomElements(overrides.customElements),
+    };
+};
 
 export const defaultBillTemplates = [
     createBillTemplate({ id: "classic", name: "Photo-style cashier bill", layout: "lassi-shop" }),
@@ -177,19 +192,6 @@ export const defaultBillTemplates = [
         dividers: [{ id: "kot-customer", label: "" }, { id: "kot-items", label: "" }, { id: "kot-notes", label: "" }],
         fieldLabels: { dateTime: "", billNumber: "KOT -", billType: "", customerName: "Name", businessName: "Biller", tableNumber: "Table No", item: "Item", quantity: "Qty.", note: "Customer Notes" },
     }),
-    createBillTemplate({
-        id: "minimal",
-        name: "Minimal receipt",
-        layout: "minimal",
-        fields: { logo: false, address: false, note: false, footer: false },
-    }),
-    createBillTemplate({
-        id: "customer",
-        name: "Customer details",
-        layout: "customer",
-        headerText: "Freshly prepared for you",
-        fields: { logo: true, customerName: true, phone: true, address: true, note: true },
-    }),
 ];
 
 export const normalizeBillTemplate = (template, fallback = defaultBillTemplates[0]) => {
@@ -203,6 +205,14 @@ export const normalizeBillTemplate = (template, fallback = defaultBillTemplates[
         if (!template.footerText || template.footerText === "Thank you for visiting us") {
             normalized.footerText = "Thank You & Visit Again";
         }
+    }
+    if (normalized.layout === "lassi-shop") {
+        const legacyPadding = clampPaddingMm(template?.horizontalPaddingMm, 4);
+        normalized.leftPaddingMm = Math.max(4, clampPaddingMm(template?.leftPaddingMm, Math.max(4, legacyPadding)));
+        normalized.rightPaddingMm = Math.max(4, clampPaddingMm(template?.rightPaddingMm, Math.max(4, legacyPadding)));
+        normalized.horizontalPaddingMm = (normalized.leftPaddingMm + normalized.rightPaddingMm) / 2;
+        normalized.topPaddingMm = clampPaddingMm(template?.topPaddingMm, 3);
+        normalized.bottomPaddingMm = clampPaddingMm(template?.bottomPaddingMm, 8);
     }
     if (normalized.layout === "lassi-shop" && !String(template?.footerPhone || "").trim()) {
         normalized.footerPhone = "9611648843";
@@ -261,15 +271,32 @@ const migrateKotDefaults = (template) => {
 };
 
 export const normalizeBillTemplates = (templates) => {
-    if (!Array.isArray(templates) || templates.length === 0) return defaultBillTemplates;
-    return templates.map((template) => {
+    if (!Array.isArray(templates) || templates.length === 0) return defaultBillTemplates.map((template) => normalizeBillTemplate(template));
+    let cashierTemplate = null;
+    let kotTemplate = null;
+    for (const template of templates) {
+        if (!template || typeof template !== "object") continue;
         const isLegacyKot = template?.id === "kitchen-compact" && Number(template.kotTemplateVersion) < 3;
         const hasSavedWidth = Number(template?.paperWidthVersion) >= 1;
         const migrated = isLegacyKot
             ? migrateKotDefaults(template)
             : { ...template, paperWidth: hasSavedWidth ? template.paperWidth : 80, paperWidthVersion: 1 };
-        return normalizeBillTemplate(migrated);
-    });
+        const normalized = normalizeBillTemplate(migrated);
+        if (!cashierTemplate && (normalized.layout === "lassi-shop" || normalized.id === "classic")) {
+            normalized.id = "classic";
+            normalized.layout = "lassi-shop";
+            cashierTemplate = normalized;
+        }
+        if (!kotTemplate && (normalized.layout === "kot" || normalized.id === "kitchen-compact")) {
+            normalized.id = "kitchen-compact";
+            normalized.layout = "kot";
+            kotTemplate = normalized;
+        }
+    }
+    return [
+        cashierTemplate || normalizeBillTemplate(defaultBillTemplates[0]),
+        kotTemplate || normalizeBillTemplate(defaultBillTemplates[1]),
+    ];
 };
 
 export const readLocalBillTemplates = () => {

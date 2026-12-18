@@ -2,15 +2,37 @@ name: Windows Release
 
 on:
   push:
-    tags: ["v*"]
+    tags:
+      - "v*"
 
 permissions:
   contents: write
 
 jobs:
-  build-windows:
-    runs-on: windows-latest
+  test-build:
+    uses: ./.github/workflows/windows-verification.yml
 
+  release-gate:
+    needs: test-build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require complete automated tests and owner sign-offs
+        env:
+          REPORT_STATUS: ${{ needs.test-build.outputs.overall_status }}
+          OWNER_SIGNOFF_STATUS: ${{ needs.test-build.outputs.owner_signoff_status }}
+        run: |
+          if [ "$REPORT_STATUS" != "PASS" ]; then
+            echo "Automated area report is $REPORT_STATUS; refusing to publish."
+            exit 1
+          fi
+          if [ "$OWNER_SIGNOFF_STATUS" != "DONE" ]; then
+            echo "HL300 hardware and pilot/UAT owner sign-offs are incomplete; refusing to publish."
+            exit 1
+          fi
+
+  publish-windows:
+    needs: release-gate
+    runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -18,14 +40,14 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: package-lock.json
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Create build environment file
+      - name: Create release build environment file
         shell: pwsh
         run: |
           @"
@@ -37,10 +59,10 @@ jobs:
           PFL_CASHIER_PRINTER=${{ secrets.PFL_CASHIER_PRINTER }}
           "@ | Set-Content -Encoding UTF8 .env
 
-      - name: Build Vite app
+      - name: Build release installer
         run: npm run build
 
-      - name: Build and publish Windows installer
+      - name: Publish Windows release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx electron-builder --win nsis --x64 --publish always

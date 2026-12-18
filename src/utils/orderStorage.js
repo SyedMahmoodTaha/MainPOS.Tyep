@@ -13,6 +13,13 @@ const THERMAL_PRINTABLE_WIDTH_MM = { 58: 48, 80: 72 };
 
 const WEB_PRINTER_SETTINGS_KEY = "tyep-printer-settings-v1";
 const WEB_SYNC_SETTINGS_KEY = "tyep-sync-settings-v1";
+const normalizeDotsPerLine = (value, fallback = 576) => (
+    [576, 512, 384].includes(Number(value)) ? Number(value) : fallback
+);
+const normalizePrintDarkness = (value, fallback = 50) => {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.min(100, Math.max(0, Math.round(number))) : fallback;
+};
 
 const defaultReceiptOptions = {
     logo: true,
@@ -43,19 +50,26 @@ const defaultReceiptOptions = {
 export const readWebPrinterSettings = () => {
     try {
         const raw = localStorage.getItem(WEB_PRINTER_SETTINGS_KEY);
-        if (!raw) return { kitchen: "", cashier: "", receiptOptions: defaultReceiptOptions, billTemplates: defaultBillTemplates, selectedBillTemplateId: "classic", selectedBillTemplateIds: { kitchen: "kitchen-compact", cashier: "classic" }, printCashierToKitchen: false };
+        if (!raw)         return { kitchen: "", cashier: "", dotsPerLine: { kitchen: 576, cashier: 576 }, printDarkness: 50, logoDarkness: 75, receiptOptions: defaultReceiptOptions, billTemplates: defaultBillTemplates, selectedBillTemplateId: "classic", selectedBillTemplateIds: { kitchen: "kitchen-compact", cashier: "classic" }, printCashierToKitchen: false, printMethod: "direct" };
         const parsed = JSON.parse(raw);
         return {
             kitchen: parsed?.kitchen || "",
             cashier: parsed?.cashier || "",
+            dotsPerLine: {
+                kitchen: normalizeDotsPerLine(parsed?.dotsPerLine?.kitchen),
+                cashier: normalizeDotsPerLine(parsed?.dotsPerLine?.cashier),
+            },
+            printDarkness: normalizePrintDarkness(parsed?.printDarkness),
+            logoDarkness: normalizePrintDarkness(parsed?.logoDarkness, 75),
             receiptOptions: { ...defaultReceiptOptions, ...(parsed?.receiptOptions || {}) },
             billTemplates: Array.isArray(parsed?.billTemplates) ? normalizeBillTemplates(parsed.billTemplates) : defaultBillTemplates,
             selectedBillTemplateId: parsed?.selectedBillTemplateId || "classic",
             selectedBillTemplateIds: parsed?.selectedBillTemplateIds || { kitchen: "kitchen-compact", cashier: "classic" },
             printCashierToKitchen: Boolean(parsed?.printCashierToKitchen),
+            printMethod: parsed?.printMethod === "windows" ? "windows" : "direct",
         };
     } catch {
-        return { kitchen: "", cashier: "", receiptOptions: defaultReceiptOptions, billTemplates: defaultBillTemplates, selectedBillTemplateId: "classic", selectedBillTemplateIds: { kitchen: "kitchen-compact", cashier: "classic" }, printCashierToKitchen: false };
+        return { kitchen: "", cashier: "", dotsPerLine: { kitchen: 576, cashier: 576 }, printDarkness: 50, logoDarkness: 75, receiptOptions: defaultReceiptOptions, billTemplates: defaultBillTemplates, selectedBillTemplateId: "classic", selectedBillTemplateIds: { kitchen: "kitchen-compact", cashier: "classic" }, printCashierToKitchen: false, printMethod: "direct" };
     }
 };
 
@@ -63,11 +77,18 @@ export const saveWebPrinterSettings = (settings = {}) => {
     const next = {
         kitchen: settings?.kitchen || "",
         cashier: settings?.cashier || "",
+        dotsPerLine: {
+            kitchen: normalizeDotsPerLine(settings?.dotsPerLine?.kitchen),
+            cashier: normalizeDotsPerLine(settings?.dotsPerLine?.cashier),
+        },
+        printDarkness: normalizePrintDarkness(settings?.printDarkness),
+        logoDarkness: normalizePrintDarkness(settings?.logoDarkness, 75),
         receiptOptions: { ...defaultReceiptOptions, ...(settings?.receiptOptions || settings?.options || {}) },
         billTemplates: normalizeBillTemplates(settings?.billTemplates || defaultBillTemplates),
         selectedBillTemplateId: settings?.selectedBillTemplateId || "classic",
         selectedBillTemplateIds: settings?.selectedBillTemplateIds || { kitchen: "kitchen-compact", cashier: "classic" },
         printCashierToKitchen: Boolean(settings?.printCashierToKitchen),
+        printMethod: settings?.printMethod === "windows" ? "windows" : "direct",
     };
     localStorage.setItem(WEB_PRINTER_SETTINGS_KEY, JSON.stringify(next));
     return next;
@@ -293,7 +314,7 @@ const escapeHtml = (value) => String(value ?? "")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#039;");
 
-export const renderReceiptHtml = (order, destination, configuredOptions = {}) => {
+export const renderReceiptHtml = (order, destination, configuredOptions = {}, previewOptions = {}) => {
     const template = configuredOptions?.fields ? configuredOptions : defaultBillTemplates[0];
     const paperWidth = template.paperWidth === 58 ? 58 : 80;
     const printableWidth = THERMAL_PRINTABLE_WIDTH_MM[paperWidth];
@@ -375,9 +396,23 @@ export const renderReceiptHtml = (order, destination, configuredOptions = {}) =>
         const cashierFontSize = Math.min(24, Math.max(10, Number(template.fontSize) || 14));
         const cashierTotalSize = Math.min(28, Math.max(12, Number(template.totalSize) || 17));
         const cashierScale = paperWidth === 58 ? 0.8 : 1;
+        const cashierPageWidthMm = paperWidth === 58 ? 58 : 79;
+        const printableWidthMm = paperWidth === 58 ? 48 : 72;
+        const printerEdgeMarginMm = (cashierPageWidthMm - printableWidthMm) / 2;
+        const cashierLeftPaddingMm = Math.max(
+            printerEdgeMarginMm,
+            Math.min(10, Math.max(0, Number(template.leftPaddingMm ?? template.horizontalPaddingMm ?? 4))),
+        );
+        const cashierRightPaddingMm = Math.max(
+            printerEdgeMarginMm,
+            Math.min(10, Math.max(0, Number(template.rightPaddingMm ?? template.horizontalPaddingMm ?? 4))),
+        );
+        const cashierTopPaddingMm = Math.min(10, Math.max(0, Number(template.topPaddingMm ?? 3)));
+        const cashierBottomPaddingMm = Math.min(10, Math.max(0, Number(template.bottomPaddingMm ?? 8)));
+        const cashierContentWidthMm = cashierPageWidthMm - cashierLeftPaddingMm - cashierRightPaddingMm;
         const cashierColumns = paperWidth === 58
-            ? { item: 40, quantity: 14, price: 21, amount: 25 }
-            : { item: 43, quantity: 11, price: 19, amount: 27 };
+            ? { item: 26, quantity: 12, price: 28, amount: 34 }
+            : { item: 34, quantity: 12, price: 26, amount: 28 };
         const orderItems = Array.isArray(order.cart) ? order.cart : [];
         const totalQuantity = orderItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
         const itemSubtotal = orderItems.reduce((sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 0), 0);
@@ -459,11 +494,11 @@ export const renderReceiptHtml = (order, destination, configuredOptions = {}) =>
             ? `<th class="numeric">Price</th>`
             : "";
 
-        return `<!doctype html><html><head><meta charset="utf-8"><title>Cashier Bill ${escapeHtml(order.orderNumber || "")}</title><style>
-            @page { size: ${paperWidth}mm auto; margin: 0; }
+        return `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light"><title>Cashier Bill ${escapeHtml(order.orderNumber || "")}</title><style>
+            @page { size: ${cashierPageWidthMm}mm auto; margin: 0; }
             * { box-sizing: border-box; }
-            html { width: ${paperWidth}mm; max-width: ${paperWidth}mm; margin: 0; padding: 0; }
-            body { width: ${paperWidth}mm; max-width: ${paperWidth}mm; margin: 0 auto; padding: 2mm ${horizontalPaddingMm}mm; color: #000; background: #fff; font: 400 ${cashierFontSize * cashierScale}px/1.2 ${cashierFontFamily}; overflow-wrap: anywhere; }
+            html { width: ${cashierPageWidthMm}mm; max-width: ${cashierPageWidthMm}mm; margin: 0; padding: 0; color-scheme: light; }
+            body { position: relative; width: ${cashierContentWidthMm}mm; max-width: ${cashierContentWidthMm}mm; margin: 0 ${cashierRightPaddingMm}mm 0 ${cashierLeftPaddingMm}mm; padding: ${cashierTopPaddingMm}mm 0 ${cashierBottomPaddingMm}mm; color: #000; background: #fff; font: 400 ${cashierFontSize * cashierScale}px/1.2 ${cashierFontFamily}; overflow-wrap: anywhere; }
             .logo { display: flex; justify-content: center; align-items: center; margin: 0 auto 1mm; }
             .logo img { display: block; width: 90%; max-width: 90%; max-height: ${30 * cashierScale}mm; object-fit: contain; }
             .business-name { margin: 0.5mm 0; text-align: center; font-size: ${(Number(template.businessNameSize) || 19) * cashierScale}px; font-weight: 700; }
@@ -481,16 +516,17 @@ export const renderReceiptHtml = (order, destination, configuredOptions = {}) =>
             .items th, .items td { min-width: 0; padding: 0.8mm 0; text-align: left; vertical-align: top; }
             .items th { border-bottom: 1px solid #000; white-space: nowrap; }
             .items .item-name { overflow-wrap: anywhere; }
-            .items .numeric { text-align: right; white-space: nowrap; }
+            .items .numeric { text-align: right; white-space: nowrap; font-size: ${cashierFontSize * cashierScale * 0.9}px; }
             .items small { display: block; margin-top: 0.5mm; font-size: ${9 * cashierScale}px; font-weight: 400; }
             .totals { padding-top: 0.3mm; }
-            .subtotal-row { display: grid; grid-template-columns: minmax(0, 1fr) auto ${cashierColumns.amount}%; gap: 1mm; align-items: baseline; padding: 0.7mm 0; }
+            .subtotal-row { display: grid; grid-template-columns: minmax(0, 1fr) auto ${cashierColumns.amount}%; gap: ${paperWidth === 58 ? "0" : "1mm"}; align-items: baseline; padding: 0.7mm 0; }
             .subtotal-row strong, .total-row span:last-child { text-align: right; }
             .total-row { display: grid; grid-template-columns: minmax(0, 1fr) ${cashierColumns.amount}%; gap: 1mm; padding: 0.7mm 0; }
             .grand-total { display: flex; justify-content: space-between; gap: 2mm; border-top: 1px solid #000; border-bottom: 1px solid #000; margin-top: 1mm; padding: 1.5mm 0; font-size: ${cashierTotalSize * cashierScale}px; font-weight: 700; }
             footer { margin-top: 2mm; text-align: center; font-size: ${9 * cashierScale}px; line-height: 1.3; font-weight: 400; }
-            @media print { body { margin: 0 auto; } }
-        </style></head><body>${logoMarkup}${businessNameMarkup}${taglineMarkup}${businessDetailsMarkup}<hr class="divider">${customerMarkup}${metaMarkup}<hr class="divider">${options.items ? `<table class="items"><colgroup><col style="width:${options.itemPrice ? cashierColumns.item : cashierColumns.item + cashierColumns.price}%"><col style="width:${cashierColumns.quantity}%">${priceColumnMarkup}<col style="width:${cashierColumns.amount}%"></colgroup><thead><tr><th>Item</th><th class="numeric">Qty.</th>${priceHeaderMarkup}<th class="numeric">Amount</th></tr></thead><tbody>${itemRows}</tbody></table>` : ""}<hr class="divider">${totalsMarkup}${footerMarkup}</body></html>`;
+            .bottom-feed { height: ${cashierFontSize * cashierScale * 1.2 * 3}px; }
+            ${previewOptions.showSafeArea ? `.safe-area-preview::after { content: ""; position: absolute; z-index: 5; top: ${cashierTopPaddingMm}mm; right: 0; bottom: ${cashierBottomPaddingMm}mm; left: 0; border: 0.25mm dashed #d33; pointer-events: none; }` : ""}
+        </style></head><body class="${previewOptions.showSafeArea ? "safe-area-preview" : ""}">${logoMarkup}${businessNameMarkup}${taglineMarkup}${businessDetailsMarkup}<hr class="divider">${customerMarkup}${metaMarkup}<hr class="divider">${options.items ? `<table class="items"><colgroup><col style="width:${options.itemPrice ? cashierColumns.item : cashierColumns.item + cashierColumns.price}%"><col style="width:${cashierColumns.quantity}%">${priceColumnMarkup}<col style="width:${cashierColumns.amount}%"></colgroup><thead><tr><th>Item</th><th class="numeric">Qty.</th>${priceHeaderMarkup}<th class="numeric">Amount</th></tr></thead><tbody>${itemRows}</tbody></table>` : ""}<hr class="divider">${totalsMarkup}${footerMarkup}<div class="bottom-feed" aria-hidden="true"></div></body></html>`;
     }
     const fieldMarkup = {
         items: `<table><thead><tr><th>${escapeHtml(labels.item)}</th><th>${escapeHtml(labels.quantity)}</th>${options.itemPrice ? `<th>${escapeHtml(labels.itemPrice)}</th>` : ""}</tr></thead><tbody>${items}</tbody></table>`,
@@ -576,11 +612,11 @@ export const renderReceiptHtml = (order, destination, configuredOptions = {}) =>
     const businessNameSize = Math.min(32, Math.max(12, Number(template.businessNameSize) || 19));
     const totalSize = Math.min(28, Math.max(12, Number(template.totalSize) || 17));
     const titleSize = Math.min(28, Math.max(10, Number(template.titleSize) || 16));
-    return `<!doctype html><html><head><title>${title || "Receipt"}</title><style>
+    return `<!doctype html><html><head><meta name="color-scheme" content="light"><title>${title || "Receipt"}</title><style>
         @page { size: ${paperWidth}mm auto; margin: 0; }
-        html { width: ${paperWidth}mm; max-width: ${paperWidth}mm; margin: 0; padding: 0; }
+        html { width: ${paperWidth}mm; max-width: ${paperWidth}mm; margin: 0; padding: 0; color-scheme: light; }
         * { box-sizing: border-box; }
-        body { width: ${printableWidth}mm; max-width: ${printableWidth}mm; margin: 0 auto; padding: 0; }
+        body { width: ${printableWidth}mm; max-width: ${printableWidth}mm; margin: 0 auto; padding: 0; color: #000; background: #fff; }
         body {
           font: 700 ${fontSize}px/${lineHeight} ${fontFamily};
           color: #000000;
@@ -645,8 +681,33 @@ export const renderReceiptHtml = (order, destination, configuredOptions = {}) =>
     </style></head><body class="${isKotLayout ? "kot-layout" : ""}">${template.layout === "custom" ? customElements : `${options.logo || (!isKotLayout && options.businessName) ? `<div class="header">${options.logo ? `<div class="logo-box"><img src="${escapeHtml(logoSrc)}" alt="Logo" /></div>` : ""}${!isKotLayout && options.businessName ? `<div class="brand">${escapeHtml(template.headerPhoneNumber || template.businessName || "Lassi Shop")}</div>` : ""}</div>` : ""}${!isKotLayout && template.headerText ? `<p class="footer">${escapeHtml(template.headerText)}</p>` : ""}${title ? `<div class="header-line"><h1>${title}</h1></div>` : ""}<div class="meta-box">${bodyMarkup}</div>`}${paymentStatusMarkup}</body></html>`;
 };
 
-const printSingleOrder = async (order, destination, selectedTemplate, templateDestination = destination) => {
-    const html = renderReceiptHtml(order, templateDestination, selectedTemplate || defaultBillTemplates[0]);
+export const renderPrintableAreaCheckHtml = (paperWidth = 80) => {
+    const rollWidth = Number(paperWidth) === 58 ? 58 : 80;
+    const pageWidthMm = rollWidth === 80 ? 79 : 58;
+    const rulerTicks = Array.from({ length: Math.floor(pageWidthMm / 5) + 1 }, (_, index) => {
+        const position = index * 5;
+        const major = position % 10 === 0;
+        const length = major ? 8 : 5;
+        return `<line x1="${position}" y1="0" x2="${position}" y2="${length}" /><line x1="${position}" y1="30" x2="${position}" y2="${30 - length}" />`;
+    }).join("");
+    const rulerLabels = Array.from({ length: Math.floor(pageWidthMm / 10) + 1 }, (_, index) => {
+        const position = index * 10;
+        return `<text x="${position}" y="17" text-anchor="middle">${position}mm</text>`;
+    }).join("");
+    return `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light"><title>Printer printable area check</title><style>
+        @page { size: ${pageWidthMm}mm 45mm; margin: 0; }
+        * { box-sizing: border-box; }
+        html, body { width: ${pageWidthMm}mm; margin: 0; padding: 0; color: #000; background: #fff; color-scheme: light; font: 9px Arial, sans-serif; }
+        svg { display: block; width: ${pageWidthMm}mm; height: 30mm; overflow: visible; }
+        svg line, svg rect { fill: none; stroke: #000; stroke-width: 0.2; vector-effect: non-scaling-stroke; }
+        svg text { fill: #000; stroke: none; font: 2.5px Arial, sans-serif; }
+        p { margin: 1mm 0 0; text-align: center; }
+        .feed { height: 12mm; }
+    </style></head><body><svg viewBox="0 0 ${pageWidthMm} 30" xmlns="http://www.w3.org/2000/svg"><rect x="0.2" y="0.2" width="${pageWidthMm - 0.4}" height="29.6" />${rulerTicks}${rulerLabels}</svg><p>${pageWidthMm}mm page · marks every 5mm · print at 100%</p><div class="feed"></div></body></html>`;
+};
+
+const printSingleOrder = async (order, destination, selectedTemplate, templateDestination = destination, htmlOverride = "") => {
+    const html = htmlOverride || renderReceiptHtml(order, templateDestination, selectedTemplate || defaultBillTemplates[0]);
     if (window.tyepDesktop) {
         await window.tyepDesktop.printOrder({
             html,
@@ -682,7 +743,7 @@ const printSingleOrder = async (order, destination, selectedTemplate, templateDe
     return true;
 };
 
-export const printOrder = async (order, destination, { includeKitchenCopy = true, templateDestination } = {}) => {
+export const printOrder = async (order, destination, { includeKitchenCopy = true, templateDestination, htmlOverride } = {}) => {
     let settings = null;
     let templates = defaultBillTemplates;
     if (window.tyepDesktop && window.tyepDesktop.getPrinterSettings) {
@@ -706,7 +767,7 @@ export const printOrder = async (order, destination, { includeKitchenCopy = true
             const selectedId = settings?.selectedBillTemplateIds?.[layoutDestination]
                 || settings?.selectedBillTemplateId;
             const selectedTemplate = templates.find((template) => template.id === selectedId) || templates[0];
-            await printSingleOrder(order, printDestination, selectedTemplate, layoutDestination);
+            await printSingleOrder(order, printDestination, selectedTemplate, layoutDestination, htmlOverride);
         }
         return true;
     } catch (error) {

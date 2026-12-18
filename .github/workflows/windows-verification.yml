@@ -1,0 +1,356 @@
+name: Windows Verification
+
+on:
+  workflow_call:
+    outputs:
+      overall_status:
+        description: Final A-Y report status after installed-app verification
+        value: ${{ jobs.test-report.outputs.overall_status }}
+      owner_signoff_status:
+        description: Whether owner hardware and pilot sign-offs are complete
+        value: ${{ jobs.test-report.outputs.owner_signoff_status }}
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  build-installer:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build application
+        run: node scripts/run-with-progress.cjs npm run build
+
+      - name: Build non-publishing NSIS installer
+        run: npx electron-builder --win nsis --x64 --publish never
+
+      - name: Upload test installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tyep-Setup-test
+          path: release/Tyep Setup *.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  quick-tests:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run static analysis, build, and unit/integration tests
+        env:
+          CI: "true"
+          TYEP_USER_DATA: ${{ runner.temp }}\tyep-test-data
+        run: |
+          node scripts/run-with-progress.cjs npm run test:static
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/run-with-progress.cjs npm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/run-with-progress.cjs npm run test:quick
+
+      - name: Upload quick-test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tyep-quick-results
+          path: |
+            test-results/vitest-fast.json
+            test-results/generated-cases/
+            test-results/static-analysis.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  coverage:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run coverage gate
+        env:
+          CI: "true"
+        run: node scripts/run-with-progress.cjs npm run test:coverage
+
+      - name: Upload coverage results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tyep-coverage-results
+          path: coverage/
+          if-no-files-found: warn
+          retention-days: 30
+
+  mutation:
+    if: github.event_name != 'push' || github.ref_type == 'tag'
+    runs-on: windows-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run mutation gate
+        env:
+          CI: "true"
+        run: node scripts/run-with-progress.cjs npm run test:mutation
+
+      - name: Upload mutation results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tyep-mutation-results
+          path: reports/mutation/
+          if-no-files-found: warn
+          retention-days: 30
+
+  long-tests:
+    if: github.event_name != 'push' || github.ref_type == 'tag'
+    runs-on: windows-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run long and soak tests
+        env:
+          CI: "true"
+          TYEP_USER_DATA: ${{ runner.temp }}\tyep-long-test-data
+        run: node scripts/run-with-progress.cjs npm run test:long
+
+      - name: Upload long-test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tyep-long-results
+          path: |
+            test-results/vitest-long.json
+            test-results/generated-cases/
+          if-no-files-found: warn
+          retention-days: 30
+
+  packaged-app-smoke:
+    needs: build-installer
+    runs-on: windows-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install test dependencies
+        run: npm ci
+
+      - name: Download test installer
+        uses: actions/download-artifact@v4
+        with:
+          name: Tyep-Setup-test
+          path: release
+
+      - name: Install test build silently
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem release -Filter "Tyep Setup *.exe" | Select-Object -First 1
+          if (-not $installer) { throw "NSIS installer was not produced." }
+          $installDir = Join-Path $env:RUNNER_TEMP "Tyep-Installed"
+          $process = Start-Process -FilePath $installer.FullName -ArgumentList @("/S", "/D=$installDir") -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Silent installer failed with exit code $($process.ExitCode)." }
+          $executable = Join-Path $installDir "Tyep.exe"
+          if (-not (Test-Path $executable)) { throw "Installed Tyep.exe was not found at $executable." }
+          "TYEP_INSTALLED_EXE=$executable" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Run packaged-app smoke and cashier robot
+        env:
+          CI: "true"
+          TYEP_FAKE_PRINTERS: "1"
+          TYEP_USER_DATA: ${{ runner.temp }}\tyep-installed-data
+          PLAYWRIGHT_JSON_OUTPUT_NAME: test-results/playwright-installed.json
+        run: node scripts/run-with-progress.cjs npm run test:e2e
+
+      - name: Upload packaged-app results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tyep-packaged-results
+          path: |
+            test-results/playwright-installed.json
+            test-results/robot-cashier-result.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  test-report:
+    if: always()
+    needs:
+      - build-installer
+      - quick-tests
+      - coverage
+      - mutation
+      - long-tests
+      - packaged-app-smoke
+    runs-on: windows-latest
+    outputs:
+      overall_status: ${{ steps.report-status.outputs.overall_status }}
+      owner_signoff_status: ${{ steps.report-status.outputs.owner_signoff_status }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download quick-test results
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: Tyep-quick-results
+          path: .
+
+      - name: Download coverage results
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: Tyep-coverage-results
+          path: .
+
+      - name: Download mutation results
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: Tyep-mutation-results
+          path: .
+
+      - name: Download long-test results
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: Tyep-long-results
+          path: .
+
+      - name: Download packaged-app results
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: Tyep-packaged-results
+          path: .
+
+      - name: Generate final test report
+        if: always()
+        continue-on-error: true
+        run: npm run test:report
+
+      - name: Determine report and owner sign-off status
+        id: report-status
+        if: always()
+        shell: pwsh
+        env:
+          INSTALLER_RESULT: ${{ needs.build-installer.result }}
+          QUICK_RESULT: ${{ needs.quick-tests.result }}
+          COVERAGE_RESULT: ${{ needs.coverage.result }}
+          MUTATION_RESULT: ${{ needs.mutation.result }}
+          LONG_RESULT: ${{ needs.long-tests.result }}
+          SMOKE_RESULT: ${{ needs.packaged-app-smoke.result }}
+        run: |
+          $reportStatus = "INCOMPLETE"
+          $requiredResults = @($env:INSTALLER_RESULT, $env:QUICK_RESULT, $env:COVERAGE_RESULT, $env:MUTATION_RESULT, $env:LONG_RESULT, $env:SMOKE_RESULT)
+          if (($requiredResults | Where-Object { $_ -ne "success" }).Count -eq 0 -and (Test-Path TEST-REPORT.md)) {
+            $report = Get-Content TEST-REPORT.md -Raw
+            $match = [regex]::Match($report, '(?m)^\*\*Overall:\*\*\s+(PASS|INCOMPLETE)')
+            if ($match.Success) { $reportStatus = $match.Groups[1].Value }
+          }
+          $ownerStatus = "INCOMPLETE"
+          if (Test-Path OWNER-SIGNOFF.json) {
+            $signoff = Get-Content OWNER-SIGNOFF.json -Raw | ConvertFrom-Json
+            $requiredSignoffs = @($signoff.L, $signoff.X)
+            $complete = @($requiredSignoffs | Where-Object {
+              $_.status -eq "DONE" -and
+              -not [string]::IsNullOrWhiteSpace($_.completedBy) -and
+              -not [string]::IsNullOrWhiteSpace($_.completedAt) -and
+              -not [string]::IsNullOrWhiteSpace($_.evidence)
+            })
+            if ($complete.Count -eq 2) { $ownerStatus = "DONE" }
+          }
+          "overall_status=$reportStatus" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "owner_signoff_status=$ownerStatus" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Upload test report and evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tyep-test-results
+          path: |
+            TEST-REPORT.md
+            OWNER-SIGNOFF.json
+            test-results/
+            coverage/
+            reports/mutation/
+            playwright-report/
+          if-no-files-found: warn
+          retention-days: 30
