@@ -3,6 +3,7 @@ const os = require("node:os");
 const path = require("node:path");
 const Database = require("better-sqlite3");
 const { categories: seededCategories, menuItems: seededMenuItems } = require("./menu-seed.cjs");
+const { positionOrdersForHost, sortOrdersByHostPosition } = require("./order-sync.cjs");
 
 const defaultCatalog = {
     categories: seededCategories,
@@ -278,7 +279,7 @@ const saveTablesToDb = (app, tables) => {
 const getOrdersFromDb = (app) => {
     const db = initializeDatabase(app);
     const rows = db.prepare("SELECT id, payload FROM orders ORDER BY id DESC").all();
-    return rows
+    const orders = rows
         .map((row) => {
             if (!row.payload) return null;
             try {
@@ -289,6 +290,7 @@ const getOrdersFromDb = (app) => {
             }
         })
         .filter(Boolean);
+    return sortOrdersByHostPosition(orders);
 };
 
 const normalizeCustomerPhone = (phone) => String(phone || "").replace(/\D/g, "");
@@ -389,17 +391,21 @@ const updateCustomerNotesInDb = (app, customerId, notes) => {
     return { ok: true };
 };
 
-const saveOrdersToDb = (app, orders) => {
+const saveOrdersToDb = (app, orders, { positionAsHost = true } = {}) => {
     const db = initializeDatabase(app);
     const nextOrders = Array.isArray(orders) ? orders : [];
-    for (const order of nextOrders) upsertCustomerFromOrder(db, order);
+    const currentOrders = getOrdersFromDb(app);
+    const positionedOrders = positionAsHost
+        ? positionOrdersForHost(currentOrders, nextOrders)
+        : nextOrders;
+    for (const order of positionedOrders) upsertCustomerFromOrder(db, order);
     db.prepare("DELETE FROM orders").run();
-    if (nextOrders.length) {
+    if (positionedOrders.length) {
         const insertOrder = db.prepare("INSERT INTO orders (payload) VALUES (?)");
         const insertMany = db.transaction((rows) => rows.forEach((row) => insertOrder.run(JSON.stringify(row))));
-        insertMany(nextOrders);
+        insertMany(positionedOrders);
     }
-    return nextOrders;
+    return positionedOrders;
 };
 
 const prepareCleanWindowsData = (app) => {

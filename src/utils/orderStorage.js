@@ -162,7 +162,11 @@ export const readOrders = () => {
 const persistOrdersToDb = async (orders) => {
     if (!window.tyepDesktop || !window.tyepDesktop.saveOrders) return;
     try {
-        await window.tyepDesktop.saveOrders(orders);
+        const savedOrders = await window.tyepDesktop.saveOrders(orders);
+        if (Array.isArray(savedOrders)) {
+            localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(savedOrders));
+            window.dispatchEvent(new Event("tyep-orders-updated"));
+        }
         window.dispatchEvent(new Event("tyep-customers-updated"));
     } catch (error) {
         console.error("Could not save orders to SQLite:", error);

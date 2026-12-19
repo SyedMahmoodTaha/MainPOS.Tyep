@@ -6,18 +6,18 @@
 |---|---:|---:|---:|---:|---:|---|
 | A. Bill math and data | 6 | 6 | 0 | 0 | 3000 | DONE |
 | B. Bill layout rendering | 1 | 1 | 0 | 0 | 1000 | DONE |
-| C. Print pipeline with fake printers | 18 | 18 | 0 | 0 | 3000 | NOT RUN |
+| C. Print pipeline with fake printers | 20 | 20 | 0 | 0 | 3000 | NOT RUN |
 | D. Button-flow state machine | 11 | 11 | 0 | 0 | 2000 | DONE |
 | E. Settings migration | 22 | 22 | 0 | 0 | 1000 | DONE |
-| F. Host/client sync | 62 | 62 | 0 | 0 | 500 | NOT RUN |
+| F. Host/client sync | 65 | 65 | 0 | 0 | 500 | NOT RUN |
 | G. Auto-update | 1 | 1 | 0 | 0 | 400 | NOT RUN |
 | H. Security and input validation | 1 | 1 | 0 | 0 | 3000 | NOT RUN |
 | I. Data safety | 1 | 1 | 0 | 0 | 5000 | NOT RUN |
 | J. Soak and performance | 1 | 1 | 0 | 0 | 0 | NOT RUN |
-| K. Packaged-app smoke | 0 | 0 | 0 | 0 | 0 | NOT RUN |
+| K. Packaged-app smoke | 1 | 1 | 0 | 0 | 0 | DONE |
 | L. Real-hardware checklist | 0 | 0 | 0 | 0 | 0 | OWNER ACTION REQUIRED |
 | M. Table fill-and-clear cycles | 1 | 1 | 0 | 0 | 360 | NOT RUN |
-| N. Black-box robot cashier | 1 | 1 | 0 | 0 | 0 | NOT RUN |
+| N. Black-box robot cashier | 1 | 1 | 0 | 0 | 2000 | DONE |
 | O. Test-design techniques | 1 | 1 | 0 | 0 | 2000 | NOT RUN |
 | P. Negative, fuzz and destructive | 1 | 1 | 0 | 0 | 5000 | NOT RUN |
 | Q. Fault injection and recovery | 1 | 1 | 0 | 0 | 1000 | NOT RUN |
@@ -32,9 +32,9 @@
 
 **Overall:** INCOMPLETE.
 
-**Totals:** 139 tests, 138 passed, 0 failed, 1 skipped; 46594 recorded generated examples/transactions.
+**Totals:** 145 tests, 144 passed, 0 failed, 1 skipped; 48594 recorded generated examples/transactions.
 
-**Areas not complete:** C Print pipeline with fake printers, F Host/client sync, G Auto-update, H Security and input validation, I Data safety, J Soak and performance, K Packaged-app smoke, M Table fill-and-clear cycles, N Black-box robot cashier, O Test-design techniques, P Negative, fuzz and destructive, Q Fault injection and recovery, R Compatibility and conversion, S Localization, accessibility and usability, T Date and time, U Baseline, regression and benchmark, V Mutation, coverage and static analysis, W Concurrency, load and volume, Y Test management and documentation.
+**Areas not complete:** C Print pipeline with fake printers, F Host/client sync, G Auto-update, H Security and input validation, I Data safety, J Soak and performance, M Table fill-and-clear cycles, O Test-design techniques, P Negative, fuzz and destructive, Q Fault injection and recovery, R Compatibility and conversion, S Localization, accessibility and usability, T Date and time, U Baseline, regression and benchmark, V Mutation, coverage and static analysis, W Concurrency, load and volume, Y Test management and documentation.
 
 
 
@@ -75,6 +75,8 @@
 ## Evidence Notes
 
 - Vitest row counts are individual test cases read from emitted Vitest JSON files; generated property iterations are counted separately from test cases.
+- Windows test run 10 quick and coverage jobs passed: 141 tests passed in each run. Aggregate coverage was 99.38% statements, 97.33% branches, 100% functions, and 99.54% lines. The installed-app smoke and 2,000-order cashier robot also passed. Mutation and long tests were skipped; the remaining NOT RUN areas and owner hardware/pilot checks are still incomplete.
+- The order-list reordering regression fix adds three focused tests. The local quick suite now passes 144 tests, and the renderer build succeeds. These local results do not complete the two-PC host/client acceptance tests in Area F.
 - K and N counts come from Playwright JSON. K/N are complete only when their actual installed-app specs run and pass.
 - Line coverage uses unique executable source lines identified by Istanbul statement locations; all statements beginning on a line must be hit for that line to count as covered.
 - Stryker's standard mutation score excludes timed-out mutants; each timeout is listed separately with the regression that detects its nontermination.

@@ -22,6 +22,7 @@ const {
     trimTrailingWhiteRows,
 } = require("./print-core.cjs");
 const { sendRawToWindowsPrinter } = require("./print-spooler.cjs");
+const { mergeClientOrders } = require("./order-sync.cjs");
 const {
     initializeDatabase,
     defaultCatalog,
@@ -1296,24 +1297,23 @@ const applyClientSyncUpdate = (payload) => {
                 ? payload.deletedOrderIds.filter((id) => typeof id === "string" || typeof id === "number").map(String)
                 : [],
         );
-        const currentOrdersById = new Map(currentOrders
-            .filter((order) => order?.id !== undefined && order?.id !== null)
-            .map((order) => [String(order.id), order]));
-        const incomingOrdersById = new Map();
-        for (const order of payload.orders) {
-            if (order?.id === undefined || order?.id === null) continue;
-            const key = String(order.id);
-            const current = currentOrdersById.get(key);
-            const incomingVersion = Date.parse(order.updatedAt || order.createdAt || "") || 0;
-            const currentVersion = Date.parse(current?.updatedAt || current?.createdAt || "") || 0;
-            incomingOrdersById.set(key, current && currentVersion > incomingVersion ? current : order);
+        const mergedOrders = mergeClientOrders(
+            currentOrders,
+            payload.orders,
+            [...deletedOrderIds],
+        );
+        const savedOrders = saveOrdersToDb(app, mergedOrders);
+        const snapshot = createSyncSnapshot(payload.updateId);
+        const serialized = JSON.stringify(snapshot);
+        for (const socket of [...syncClients]) {
+            if (socket.readyState === WebSocket.OPEN) socket.send(serialized);
         }
-        const mergedOrders = [
-            ...incomingOrdersById.values(),
-            ...currentOrders.filter((order) => order?.id !== undefined && order?.id !== null
-                && !incomingOrdersById.has(String(order.id)) && !deletedOrderIds.has(String(order.id))),
-        ];
-        saveOrdersToDb(app, mergedOrders);
+        broadcastOrdersToClients(savedOrders);
+        if (posWindow && !posWindow.isDestroyed()) {
+            posWindow.webContents.send("tyep:orders-synced", savedOrders);
+        }
+        notifyMainWindowOfSync(snapshot);
+        return true;
     } else if (payload?.type === "catalog-sync"
         && Array.isArray(payload.catalog?.categories)
         && Array.isArray(payload.catalog?.menuItems)) {
@@ -1345,12 +1345,6 @@ const applyClientSyncUpdate = (payload) => {
     const serialized = JSON.stringify(snapshot);
     for (const socket of [...syncClients]) {
         if (socket.readyState === WebSocket.OPEN) socket.send(serialized);
-    }
-    if (payload.type === "orders-sync") {
-        broadcastOrdersToClients(payload.orders);
-        if (posWindow && !posWindow.isDestroyed()) {
-            posWindow.webContents.send("tyep:orders-synced", payload.orders);
-        }
     }
     notifyMainWindowOfSync(snapshot);
     return true;
@@ -1936,8 +1930,9 @@ app.whenReady().then(() => {
     });
     ipcMain.handle("tyep:get-orders", () => getOrdersFromDb(app));
     ipcMain.handle("tyep:save-orders", (event, orders) => {
-        const saved = saveOrdersToDb(app, orders);
-        if (readSyncSettings().mode !== "client") broadcastSyncState();
+        const settings = readSyncSettings();
+        const saved = saveOrdersToDb(app, orders, { positionAsHost: settings.mode !== "client" });
+        if (settings.mode !== "client") broadcastSyncState();
         return saved;
     });
     ipcMain.handle("tyep:get-customers", (event) => {
@@ -2060,9 +2055,9 @@ app.whenReady().then(() => {
         const settings = readSyncSettings();
 
         if (settings.mode === "host") {
-            saveOrdersToDb(app, nextOrders);
-            broadcastOrdersToClients(nextOrders);
-            return nextOrders;
+            const savedOrders = saveOrdersToDb(app, nextOrders);
+            broadcastOrdersToClients(savedOrders);
+            return savedOrders;
         }
 
         if (settings.mode === "client" && settings.enabled && settings.host) {

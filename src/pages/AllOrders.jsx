@@ -10,8 +10,8 @@ const formatCurrency = (amount) => new Intl.NumberFormat("en-IN", {
     maximumFractionDigits: 0,
 }).format(Math.round(Number(amount) || 0));
 
-const formatDateTime = (value) => {
-    const date = new Date(value);
+const formatDateTime = (order) => {
+    const date = new Date(order.hostCreatedAt || order.createdAt);
     return Number.isNaN(date.getTime()) ? "Date unavailable" : date.toLocaleString();
 };
 
@@ -89,7 +89,7 @@ const AllOrders = () => {
                                         <span className="rounded-full bg-[#a6f0c7] px-2 py-0.5 text-[10px] font-semibold uppercase text-[#163b28]">Completed</span>
                                         <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${order.paymentStatus === "paid" ? "bg-[#a6f0c7] text-[#163b28]" : "bg-[#f08080] text-[#471515]"}`}>{order.paymentStatus === "paid" ? "Paid" : "Due"}</span>
                                     </div>
-                                    <p className="mt-1 text-sm text-[#ababab]">{getOrderLocation(order)} · {formatDateTime(order.createdAt)}</p>
+                                    <p className="mt-1 text-sm text-[#ababab]">{getOrderLocation(order)} · {formatDateTime(order)}</p>
                                     {canViewFinancialDetails && <p className="mt-1 text-sm font-semibold">{formatCurrency(order.total)}</p>}
                                 </div>
                                 <div className="flex shrink-0 gap-2">
@@ -113,7 +113,7 @@ const AllOrders = () => {
                             <div>
                                 <p className="text-sm uppercase tracking-[0.16em] text-[#ababab]">{getOrderLocation(viewOrder)}</p>
                                 <h2 id="all-order-view-title" className="mt-1 text-2xl font-semibold">Order #{viewOrder.orderNumber || viewOrder.id}</h2>
-                                <p className="mt-1 text-sm text-[#ababab]">{formatDateTime(viewOrder.createdAt)}</p>
+                                <p className="mt-1 text-sm text-[#ababab]">{formatDateTime(viewOrder)}</p>
                             </div>
                             <button type="button" onClick={() => setViewOrder(null)} className="rounded-full p-2 text-[#ababab] transition-colors hover:bg-[#3a3a3a] hover:text-white" aria-label="Close order details">
                                 <FaXmark />
