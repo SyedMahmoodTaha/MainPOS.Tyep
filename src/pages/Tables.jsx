@@ -1,5 +1,4 @@
-import { FaArrowLeft } from "react-icons/fa6";
-import { FaEye, FaFloppyDisk, FaPrint } from "react-icons/fa6";
+import { FaArrowLeft, FaFloppyDisk, FaPrint } from "react-icons/fa6";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { completeOrderWithInventory, getUnprintedKotItems, printOrder, printTableTransfer, readOrders, recordKotPrint, updateOrder } from "../utils/orderStorage";
@@ -315,7 +314,6 @@ const Tables = () => {
                                 </button>
                                 {occupiedOrder && <div className="absolute bottom-0 left-1/2 z-10 flex -translate-x-1/2 translate-y-1/2 overflow-hidden rounded-[10px] border border-black/20 bg-[#1f1f1f] shadow-lg">
                                     {!isSaved && <>
-                                        <button type="button" onClick={() => openOrderView(occupiedOrder)} className="flex size-8 items-center justify-center text-[#f5f5f5] hover:bg-[#d3d3d3] hover:text-[#1a1a1a] sm:size-9" aria-label={`View order for table ${table}`} title="View order and KOT print times"><FaEye /></button>
                                         <button type="button" onClick={() => void printNewKotItems(occupiedOrder)} disabled={!unprintedItems.length || printingOrderId === occupiedOrder.id} className="flex size-8 items-center justify-center text-[#f5f5f5] hover:bg-[#d3d3d3] hover:text-[#1a1a1a] disabled:cursor-not-allowed disabled:opacity-40 sm:size-9" aria-label={`Print new KOT items for table ${table}`} title={printingOrderId === occupiedOrder.id ? "Printing KOT" : "Print new KOT items"}><FaPrint /></button>
                                         <button type="button" onClick={() => { setTransferOrder(occupiedOrder); setTargetTable(""); setTransferMessage(""); }} className="px-2 text-[10px] font-semibold text-[#f5f5f5] hover:bg-[#3a3a3a] sm:text-xs" aria-label={`Move order from table ${table}`} title="Move table order">Move</button>
                                     </>}

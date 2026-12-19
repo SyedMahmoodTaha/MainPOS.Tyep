@@ -11,6 +11,7 @@ import {
   normalizeDotsPerLine,
   normalizePrintDarkness,
   normalizePrintMethod,
+  rasterizeLogoBitmap,
   rasterBitmapToRgba,
   trimTrailingWhiteRows,
 } from "../../electron/print-core.cjs";
@@ -122,6 +123,28 @@ describe("USB raw print core", () => {
     expect(normalizePrintDarkness(120)).toBe(100);
     expect(normalizePrintDarkness("invalid")).toBe(50);
     expect([0, 50, 100].map(getPrintThreshold)).toEqual([140, 160, 180]);
+  });
+
+  it("uses logo darkness when converting transparent and gray custom PNG pixels", () => {
+    const rgba = Buffer.from([
+      0, 0, 0, 0,
+      150, 150, 150, 255,
+    ]);
+
+    const lightLogo = rasterizeLogoBitmap(2, 1, rgba, 0);
+    const darkLogo = rasterizeLogoBitmap(2, 1, rgba, 100);
+
+    expect(lightLogo).toHaveLength(1);
+    expect(darkLogo).toHaveLength(1);
+    expect(lightLogo[0] & 0x80).toBe(0);
+    expect(darkLogo[0] & 0x80).toBe(0);
+    expect(lightLogo[0] & 0x40).toBe(0);
+    expect(darkLogo[0] & 0x40).not.toBe(0);
+  });
+
+  it("rejects malformed custom logo bitmap dimensions", () => {
+    expect(() => rasterizeLogoBitmap(0, 1, Buffer.alloc(0))).toThrow(/dimensions/i);
+    expect(() => rasterizeLogoBitmap(1, 1, Buffer.alloc(3))).toThrow(/dimensions/i);
   });
 
   it("maps dots per line to the printer's physical 8-dots-per-mm width", () => {

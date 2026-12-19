@@ -229,6 +229,7 @@ const Settings = () => {
                         <label className="mt-4 grid gap-2 text-sm text-[#ababab]">
                             Logo darkness: {settings.logoDarkness}
                             <input type="range" min="0" max="100" value={settings.logoDarkness} onChange={(event) => setSettings((current) => ({ ...current, logoDarkness: Number(event.target.value) }))} />
+                            <span className="text-xs">Thermal printers turn PNGs into black dots. Use a simple logo with a transparent or white background; this setting adjusts gray details but cannot remove a solid background.</span>
                         </label>
                     </details>
                     <details className="mt-4 rounded-[12px] border border-[#444] p-4">

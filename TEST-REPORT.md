@@ -28,11 +28,11 @@
 | V. Mutation, coverage and static analysis | 3 | 2 | 0 | 1 | 0 | NOT RUN |
 | W. Concurrency, load and volume | 1 | 1 | 0 | 0 | 16334 | NOT RUN |
 | X. Pilot and acceptance testing | 0 | 0 | 0 | 0 | 0 | OWNER ACTION REQUIRED |
-| Y. Test management and documentation | 1 | 1 | 0 | 0 | 0 | NOT RUN |
+| Y. Test management and documentation | 2 | 2 | 0 | 0 | 0 | NOT RUN |
 
 **Overall:** INCOMPLETE.
 
-**Totals:** 138 tests, 137 passed, 0 failed, 1 skipped; 46594 recorded generated examples/transactions.
+**Totals:** 139 tests, 138 passed, 0 failed, 1 skipped; 46594 recorded generated examples/transactions.
 
 **Areas not complete:** C Print pipeline with fake printers, F Host/client sync, G Auto-update, H Security and input validation, I Data safety, J Soak and performance, K Packaged-app smoke, M Table fill-and-clear cycles, N Black-box robot cashier, O Test-design techniques, P Negative, fuzz and destructive, Q Fault injection and recovery, R Compatibility and conversion, S Localization, accessibility and usability, T Date and time, U Baseline, regression and benchmark, V Mutation, coverage and static analysis, W Concurrency, load and volume, Y Test management and documentation.
 

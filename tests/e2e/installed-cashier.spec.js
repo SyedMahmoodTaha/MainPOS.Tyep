@@ -37,10 +37,14 @@ test("installed app completes 2000 cashier orders through the UI and fake printe
     const menuItemCount = await menuItems.count();
     expect(menuItemCount).toBeGreaterThan(0);
 
+    const saveAndPrintButton = window.getByRole("button", { name: "Save & Print Bill" });
     for (let orderIndex = 0; orderIndex < expectedOrders; orderIndex += 1) {
       await window.getByRole("button", { name: "Parcel / Takeaway" }).click();
       await menuItems.nth(orderIndex % menuItemCount).click();
-      await window.getByRole("button", { name: "Save & Print Bill" }).click();
+      const firstVariation = window.locator(".variation-option").first();
+      if (await firstVariation.isVisible()) await firstVariation.click();
+      await expect(saveAndPrintButton).toBeEnabled();
+      await saveAndPrintButton.click();
       await expect(window.getByRole("button", { name: "Parcel / Takeaway" })).toBeVisible();
     }
 

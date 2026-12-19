@@ -28,6 +28,50 @@ const getPrintableWidthMm = (dotsPerLine) => {
     return dotsPerLine / 8;
 };
 
+const rasterizeLogoBitmap = (width, height, rgba, darkness = 75) => {
+    if (!Number.isSafeInteger(width) || width <= 0
+        || !Number.isSafeInteger(height) || height <= 0
+        || !Buffer.isBuffer(rgba)
+        || rgba.length !== width * height * 4) {
+        throw new RangeError("Logo bitmap dimensions are invalid.");
+    }
+
+    const bytesPerRow = Math.ceil(width / 8);
+    const raster = Buffer.alloc(bytesPerRow * height);
+    const threshold = 130 + (normalizePrintDarkness(darkness, 75) * 0.4);
+    let currentErrors = new Float32Array(width + 2);
+    let nextErrors = new Float32Array(width + 2);
+
+    for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+            const pixelIndex = (y * width + x) * 4;
+            const alpha = rgba[pixelIndex + 3] / 255;
+            const luminance = (
+                rgba[pixelIndex] * 0.299
+                + rgba[pixelIndex + 1] * 0.587
+                + rgba[pixelIndex + 2] * 0.114
+            ) * alpha + 255 * (1 - alpha);
+            const errorIndex = x + 1;
+            const adjustedLuminance = Math.min(255, Math.max(0, luminance + currentErrors[errorIndex]));
+            const quantized = adjustedLuminance < threshold ? 0 : 255;
+            const error = adjustedLuminance - quantized;
+
+            if (quantized === 0) raster[y * bytesPerRow + Math.floor(x / 8)] |= 0x80 >> (x % 8);
+            currentErrors[errorIndex + 1] += error * (7 / 16);
+            nextErrors[errorIndex - 1] += error * (3 / 16);
+            nextErrors[errorIndex] += error * (5 / 16);
+            nextErrors[errorIndex + 1] += error * (1 / 16);
+        }
+
+        const previousErrors = currentErrors;
+        currentErrors = nextErrors;
+        nextErrors = previousErrors;
+        nextErrors.fill(0);
+    }
+
+    return raster;
+};
+
 const encodeEscPosRaster = (width, height, bitmap) => {
     if (!supportedDotsPerLine.has(width)) {
         throw new RangeError(`Unsupported dots per line: ${width}.`);
@@ -162,6 +206,7 @@ module.exports = {
     normalizeDotsPerLine,
     normalizePrintDarkness,
     normalizePrintMethod,
+    rasterizeLogoBitmap,
     rasterBitmapToRgba,
     trimTrailingWhiteRows,
 };
