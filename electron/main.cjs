@@ -17,6 +17,7 @@ const {
     normalizeDotsPerLine,
     normalizePrintDarkness,
     normalizePrintMethod,
+    rasterizeLogoBitmap,
     rasterBitmapToRgba,
     trimTrailingWhiteRows,
 } = require("./print-core.cjs");
@@ -485,7 +486,7 @@ const normalizeBillTemplates = (value) => {
     ];
 };
 
-const createEscPosLogo = (template) => {
+const createEscPosLogo = (template, logoDarkness) => {
     if (!template?.logoDataUrl || template.fields?.logo === false) return null;
     const image = nativeImage.createFromDataURL(template.logoDataUrl);
     if (image.isEmpty()) throw new Error("The saved custom logo could not be decoded.");
@@ -499,19 +500,7 @@ const createEscPosLogo = (template) => {
     const bitmap = image.resize({ width, height, quality: "best" }).toBitmap();
     if (bitmap.length < width * height * 4) throw new Error("The saved custom logo could not be converted for this printer.");
     const bytesPerRow = Math.ceil(width / 8);
-    const raster = Buffer.alloc(bytesPerRow * height);
-
-    for (let y = 0; y < height; y += 1) {
-        for (let x = 0; x < width; x += 1) {
-            const pixelIndex = (y * width + x) * 4;
-            const blue = bitmap[pixelIndex];
-            const green = bitmap[pixelIndex + 1];
-            const red = bitmap[pixelIndex + 2];
-            const alpha = bitmap[pixelIndex + 3] / 255;
-            const luminance = (red * 0.299 + green * 0.587 + blue * 0.114) * alpha + 255 * (1 - alpha);
-            if (luminance < 160) raster[y * bytesPerRow + Math.floor(x / 8)] |= 0x80 >> (x % 8);
-        }
-    }
+    const raster = rasterizeLogoBitmap(width, height, bitmap, logoDarkness);
 
     return Buffer.concat([
         Buffer.from([0x1d, 0x76, 0x30, 0x00, bytesPerRow & 0xff, bytesPerRow >> 8, height & 0xff, height >> 8]),
@@ -804,7 +793,7 @@ const writePrinterSettings = (settings) => {
 
 const KOT_CHARACTERS_PER_LINE = 48;
 
-const createEscPosReceipt = (order, destination, template) => {
+const createEscPosReceipt = (order, destination, template, logoDarkness) => {
     const isKotTemplate = template?.layout === "kot";
     const paperColumns = isKotTemplate && template?.paperWidth !== 58
         ? KOT_CHARACTERS_PER_LINE
@@ -926,7 +915,7 @@ const createEscPosReceipt = (order, destination, template) => {
         const itemSubtotal = items.reduce((sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 0), 0);
 
         output.push("\x1b\x61\x01");
-        if (fields.logo && template?.logoDataUrl) output.push(createEscPosLogo(template));
+        if (fields.logo && template?.logoDataUrl) output.push(createEscPosLogo(template, logoDarkness));
         if (fields.businessName) addWrappedText(template?.headerPhoneNumber || "9611648843", Number(template?.businessNameSize) || fontSize);
         output.push("\x1b\x61\x00");
         if (fields.customerName || fields.phone) {
@@ -1011,7 +1000,7 @@ const createEscPosReceipt = (order, destination, template) => {
         const kotType = order.orderType === "Table" ? "Dine In" : order.orderType === "Parcel" || order.orderType === "Takeaway" ? "Parcel/Take Away" : order.orderType || "Walk-in";
         const itemWidth = Math.max(8, Math.floor(width * (Number(template?.itemNameWidth) || 54) / 100));
         output.push("\x1b\x61\x01");
-        if (fields.logo && template?.logoDataUrl) output.push(createEscPosLogo(template));
+        if (fields.logo && template?.logoDataUrl) output.push(createEscPosLogo(template, logoDarkness));
         for (const field of template.fieldOrder || ["dateTime", "billNumber", "billType", "customerName", "tableNumber", "businessName", "items", "note"]) {
             if (field.startsWith("divider:")) {
                 if (kotDivider) add(kotDivider);
@@ -1046,7 +1035,7 @@ const createEscPosReceipt = (order, destination, template) => {
     }
 
     output.push(alignment === "left" ? "\x1b\x61\x00" : alignment === "right" ? "\x1b\x61\x02" : "\x1b\x61\x01");
-    if (fields.logo && template?.logoDataUrl) output.push(createEscPosLogo(template));
+    if (fields.logo && template?.logoDataUrl) output.push(createEscPosLogo(template, logoDarkness));
     if (fields.businessName !== false) addWrappedText(template?.headerPhoneNumber || template?.businessName || "Lassi Shop", Number(template?.businessNameSize) || fontSize);
     addWrappedText(title, Number(template?.titleSize) || fontSize);
     output.push("\x1b\x61\x00");
@@ -1547,7 +1536,7 @@ const printOrder = async (event, payload = {}) => {
                 savedSettings.dotsPerLine?.[destination],
                 savedSettings.printDarkness,
             )
-            : createEscPosReceipt(order, destination, selectedTemplate);
+            : createEscPosReceipt(order, destination, selectedTemplate, savedSettings.logoDarkness);
         return sendToNetworkPrinter(networkPrinter, receiptBytes);
     }
 
@@ -1572,7 +1561,7 @@ const printOrder = async (event, payload = {}) => {
                 );
                 receiptBytes = appendRawPrintFinish(rasterBytes.subarray(2));
             } else {
-                const textBytes = createEscPosReceipt(order, destination, selectedTemplate);
+                const textBytes = createEscPosReceipt(order, destination, selectedTemplate, savedSettings.logoDarkness);
                 const cutIndex = textBytes.lastIndexOf(Buffer.from([0x1d, 0x56, 0x00]));
                 const coreBytes = cutIndex >= 0 ? textBytes.subarray(2, cutIndex) : textBytes.subarray(2);
                 receiptBytes = appendRawPrintFinish(coreBytes);
