@@ -515,7 +515,7 @@ const embedDefaultReceiptLogo = (html, logoDarkness = 75) => {
     let updatedMarkup = imageMarkup;
     const source = imageMarkup.match(/\bsrc="([^"]*)"/i)?.[1];
     if (source && !source.startsWith("data:image/")) {
-        const logoPath = path.join(app.getAppPath(), "dist", "Logo.png");
+        const logoPath = path.join(app.getAppPath(), "dist", "Logo-print.png");
         const image = nativeImage.createFromPath(logoPath);
         if (image.isEmpty()) throw new Error("The bill logo could not be loaded. Check the Logo.png file and try again.");
         updatedMarkup = updatedMarkup.replace(source, image.toDataURL());

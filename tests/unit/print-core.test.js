@@ -71,8 +71,30 @@ const decodeRgbaPng = (png) => {
 };
 
 describe("USB raw print core", () => {
-  it("uses a dark transparent receipt logo instead of a pale solid image", () => {
+  it("keeps the original blue transparent logo for app screens", () => {
     const png = readFileSync(new URL("../../public/Logo.png", import.meta.url));
+    const { width, height, pixels } = decodeRgbaPng(png);
+    let transparentPixels = 0;
+    let visiblePixels = 0;
+    let blueVisiblePixels = 0;
+
+    for (let offset = 0; offset < pixels.length; offset += 4) {
+      const [red, green, blue, alpha] = pixels.subarray(offset, offset + 4);
+      if (alpha === 0) transparentPixels += 1;
+      if (alpha > 16) {
+        visiblePixels += 1;
+        if (blue > red + 30 && blue > green + 30) blueVisiblePixels += 1;
+      }
+    }
+
+    expect({ width, height }).toEqual({ width: 274, height: 199 });
+    expect(transparentPixels).toBeGreaterThan(1000);
+    expect(blueVisiblePixels).toBeGreaterThan(1000);
+    expect(blueVisiblePixels / visiblePixels).toBeGreaterThan(0.5);
+  });
+
+  it("keeps a separate dark transparent logo asset for receipt printing", () => {
+    const png = readFileSync(new URL("../../public/Logo-print.png", import.meta.url));
     const { width, height, pixels } = decodeRgbaPng(png);
     let transparentPixels = 0;
     let visiblePixels = 0;
