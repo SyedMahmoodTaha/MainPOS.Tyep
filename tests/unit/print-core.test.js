@@ -5,6 +5,7 @@ import {
   appendRawPrintFinish,
   decodeEscPosRaster,
   encodeEscPosRaster,
+  formatKotPaymentStatusLine,
   getPrintThreshold,
   getPrintableWidthMm,
   isBlankRasterBitmap,
@@ -14,6 +15,7 @@ import {
   rasterizeLogoBitmap,
   rasterBitmapToRgba,
   trimTrailingWhiteRows,
+  wrapTextByWords,
 } from "../../electron/print-core.cjs";
 
 const decodeRgbaPng = (png) => {
@@ -71,6 +73,21 @@ const decodeRgbaPng = (png) => {
 };
 
 describe("USB raw print core", () => {
+  it("wraps chef notes at spaces without splitting words", () => {
+    expect(wrapTextByWords("Make the fries masala", 10)).toEqual(["Make the", "fries", "masala"]);
+    expect(wrapTextByWords("extraordinarily longword blah", 8)).toEqual(["extraordinarily", "longword", "blah"]);
+  });
+
+  it("formats KOT payment status across the available receipt width", () => {
+    const dueLine = formatKotPaymentStatusLine("due", 40);
+    const paidLine = formatKotPaymentStatusLine("paid", 24);
+
+    expect(dueLine).toBe(`Payment Status${" ".repeat(23)}Due`);
+    expect(dueLine).toHaveLength(40);
+    expect(paidLine).toBe(`Payment Status${" ".repeat(6)}Paid`);
+    expect(paidLine).toHaveLength(24);
+  });
+
   it("keeps the original blue transparent logo for app screens", () => {
     const png = readFileSync(new URL("../../public/Logo.png", import.meta.url));
     const { width, height, pixels } = decodeRgbaPng(png);
@@ -164,9 +181,32 @@ describe("USB raw print core", () => {
     expect(darkLogo[0] & 0x40).not.toBe(0);
   });
 
+  it("preserves the multi-row grayscale dithering pattern", () => {
+    const grayscaleValues = [140, 145, 150, 155, 160, 165, 170, 175, 175, 170, 165, 160, 155, 150, 145, 140];
+    const rgba = Buffer.from(grayscaleValues.flatMap((value) => [value, value, value, 255]));
+
+    expect(rasterizeLogoBitmap(8, 2, rgba, 50)).toEqual(Buffer.from([0xa9, 0x15]));
+  });
+
+  it("preserves pixel placement across multiple decoded raster rows", () => {
+    const bytesPerRow = 576 / 8;
+    const bitmap = Buffer.alloc(bytesPerRow * 2);
+    bitmap[0] = 0x80;
+    bitmap[bytesPerRow + 1] = 0x40;
+
+    const rgba = rasterBitmapToRgba(576, 2, bitmap);
+    const rowTwoStart = 576 * 4;
+
+    expect([...rgba.subarray(0, 4)]).toEqual([0, 0, 0, 255]);
+    expect([...rgba.subarray(rowTwoStart, rowTwoStart + 4)]).toEqual([255, 255, 255, 255]);
+    expect([...rgba.subarray(rowTwoStart + 9 * 4, rowTwoStart + 10 * 4)]).toEqual([0, 0, 0, 255]);
+  });
+
   it("rejects malformed custom logo bitmap dimensions", () => {
     expect(() => rasterizeLogoBitmap(0, 1, Buffer.alloc(0))).toThrow(/dimensions/i);
+    expect(() => rasterizeLogoBitmap(1, 0, Buffer.alloc(0))).toThrow(/dimensions/i);
     expect(() => rasterizeLogoBitmap(1, 1, Buffer.alloc(3))).toThrow(/dimensions/i);
+    expect(() => rasterizeLogoBitmap(1, 1, [])).toThrow(/dimensions/i);
   });
 
   it("maps dots per line to the printer's physical 8-dots-per-mm width", () => {
@@ -184,6 +224,9 @@ describe("USB raw print core", () => {
     expect([...rgba.subarray(32, 40)]).toEqual([255, 255, 255, 255, 0, 0, 0, 255]);
     expect([...rgba.subarray(-4)]).toEqual([255, 255, 255, 255]);
     expect(() => rasterBitmapToRgba(576, 1, Buffer.alloc(1))).toThrow(/width and height/i);
+    expect(() => rasterBitmapToRgba(500, 1, Buffer.alloc(63))).toThrow(/width and height/i);
+    expect(() => rasterBitmapToRgba(576, 0, Buffer.alloc(0))).toThrow(/width and height/i);
+    expect(() => rasterBitmapToRgba(576, 1, [])).toThrow(/width and height/i);
   });
 
   it("rejects invalid and blank raster sizes", () => {

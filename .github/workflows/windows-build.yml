@@ -16,6 +16,19 @@ jobs:
     needs: test-build
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify release tag matches app version
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: node scripts/verify-release-version.cjs
+
       - name: Require complete automated tests and owner sign-offs
         env:
           REPORT_STATUS: ${{ needs.test-build.outputs.overall_status }}

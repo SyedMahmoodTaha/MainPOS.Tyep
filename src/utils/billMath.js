@@ -6,6 +6,13 @@ export const toPaise = (value) => {
 
 export const paiseToRupees = (paise) => Number((Number(paise) || 0) / 100);
 
+export const getCartLineTotal = (item) => {
+    if (item?.lineTotal !== undefined && item?.lineTotal !== null && Number.isFinite(Number(item.lineTotal))) {
+        return Math.max(0, Number(item.lineTotal));
+    }
+    return Math.max(0, Number(item?.price) || 0) * Math.max(0, Number(item?.quantity) || 0);
+};
+
 export const calculateBill = ({
     cart = [],
     deliveryCharge = 0,
@@ -15,7 +22,11 @@ export const calculateBill = ({
     const subtotalPaise = (Array.isArray(cart) ? cart : []).reduce((sum, item) => {
         const quantity = Math.max(0, Number(item?.quantity) || 0);
         const pricePaise = Math.max(0, toPaise(item?.price));
-        return sum + quantity * pricePaise;
+        const lineTotalPaise = item?.lineTotal !== undefined && item?.lineTotal !== null
+            && Number.isFinite(Number(item.lineTotal))
+            ? Math.max(0, toPaise(item.lineTotal))
+            : quantity * pricePaise;
+        return sum + lineTotalPaise;
     }, 0);
     const deliveryPaise = Math.max(0, toPaise(deliveryCharge));
     const parcelPaise = Math.max(0, toPaise(parcelCharge));

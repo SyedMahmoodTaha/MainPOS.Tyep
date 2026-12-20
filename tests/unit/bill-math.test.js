@@ -34,6 +34,14 @@ describe("generated bill math", () => {
     expect(result.subtotal).toBe(0.3);
   });
 
+  it("preserves a whole-line message price when it cannot divide into whole paise per item", () => {
+    const result = calculateBill({
+      cart: [{ quantity: 3, price: 100 / 3, lineTotal: 100 }],
+    });
+    expect(result.subtotalPaise).toBe(10000);
+    expect(result.subtotal).toBe(100);
+  });
+
   it("caps an excessive discount at the amount due", () => {
     const result = calculateBill({ cart: [{ quantity: 1, price: 100 }], discount: 250 });
     expect(result.totalPaise).toBe(0);

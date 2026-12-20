@@ -415,25 +415,25 @@ const AdminSettings = () => {
     };
 
     return (
-        <main className="min-h-screen bg-[#1f1f1f] px-4 py-6 text-[#f5f5f5] sm:px-6">
+        <main className="min-h-screen bg-surface-0 px-4 py-6 text-text-1 sm:px-6">
             <div className="mx-auto max-w-7xl">
                 <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
                     <div className="flex items-center gap-4">
-                        <Link to={backPath} className="rounded-full p-3 text-[#d3d3d3] hover:bg-[#d3d3d3] hover:text-[#1a1a1a]" aria-label={backPath === "/more-settings" ? "Back to More Settings" : "Back to home"}>
+                        <Link to={backPath} className="rounded-full p-3 text-text-2 hover:bg-accent hover:text-ink" aria-label={backPath === "/more-settings" ? "Back to More Settings" : "Back to home"}>
                             <FaArrowLeft />
                         </Link>
                         <div>
-                            <p className="text-sm uppercase tracking-[0.2em] text-[#ababab]">Admin</p>
+                            <p className="text-sm uppercase tracking-[0.2em] text-text-3">Admin</p>
                             <h1 className="text-3xl font-semibold">Settings</h1>
                         </div>
                     </div>
-                    <Link to="/all-orders" state={location.state} className="inline-flex items-center gap-2 rounded-[10px] border border-[#555] bg-[#2a2a2a] px-4 py-3 text-sm font-semibold text-[#f5f5f5] transition-colors hover:bg-[#3a3a3a]"><FaBoxArchive className="text-[#d3d3d3]" /> All Orders</Link>
+                    <Link to="/all-orders" state={location.state} className="inline-flex items-center gap-2 rounded-[10px] border border-border-strong bg-surface-1 px-4 py-3 text-sm font-semibold text-text-1 transition-colors hover:bg-surface-2"><FaBoxArchive className="text-text-2" /> All Orders</Link>
                 </div>
 
                 {!hasData ? (
-                    <div className="rounded-[24px] bg-[#2a2a2a] p-8 shadow-lg">
+                    <div className="rounded-[24px] bg-surface-1 p-8 shadow-lg">
                         <h2 className="mb-3 text-2xl font-semibold">No sales data yet</h2>
-                        <p className="max-w-2xl text-[#ababab]">
+                        <p className="max-w-2xl text-text-3">
                             This dashboard is ready to show live sales and reports as soon as your restaurant data is saved in the app.
                         </p>
                     </div>
@@ -443,7 +443,7 @@ const AdminSettings = () => {
                             <button
                                 type="button"
                                 onClick={() => setActiveTab("sales")}
-                                className={`flex items-center gap-2 rounded-[12px] px-4 py-3 text-sm font-semibold transition ${activeTab === "sales" ? "bg-[#d3d3d3] text-[#1a1a1a]" : "bg-[#2a2a2a] text-[#f5f5f5]"}`}
+                                className={`flex items-center gap-2 rounded-[12px] px-4 py-3 text-sm font-semibold transition ${activeTab === "sales" ? "bg-accent text-ink" : "bg-surface-1 text-text-1"}`}
                             >
                                 <FaReceipt />
                                 Sales
@@ -451,7 +451,7 @@ const AdminSettings = () => {
                             <button
                                 type="button"
                                 onClick={() => setActiveTab("reports")}
-                                className={`flex items-center gap-2 rounded-[12px] px-4 py-3 text-sm font-semibold transition ${activeTab === "reports" ? "bg-[#d3d3d3] text-[#1a1a1a]" : "bg-[#2a2a2a] text-[#f5f5f5]"}`}
+                                className={`flex items-center gap-2 rounded-[12px] px-4 py-3 text-sm font-semibold transition ${activeTab === "reports" ? "bg-accent text-ink" : "bg-surface-1 text-text-1"}`}
                             >
                                 <FaChartColumn />
                                 Reports
@@ -459,25 +459,25 @@ const AdminSettings = () => {
                         </div>
 
                         <div className="mb-6 grid gap-4 md:grid-cols-3">
-                            <div className="rounded-[20px] bg-[#2a2a2a] p-5 shadow-lg">
-                                <div className="mb-2 flex items-center gap-3 text-[#ababab]">
-                                    <FaDollarSign className="text-[#a6f0c7]" />
+                            <div className="rounded-[20px] bg-surface-1 p-5 shadow-lg">
+                                <div className="mb-2 flex items-center gap-3 text-text-3">
+                                    <FaDollarSign className="text-success-text" />
                                     <span className="text-sm uppercase tracking-[0.16em]">Revenue · {periodLabel}</span>
                                 </div>
                                 <p className="text-3xl font-semibold">₹{totals.totalSales.toLocaleString()}</p>
                             </div>
 
-                            <div className="rounded-[20px] bg-[#2a2a2a] p-5 shadow-lg">
-                                <div className="mb-2 flex items-center gap-3 text-[#ababab]">
-                                    <FaReceipt className="text-[#f7d78c]" />
+                            <div className="rounded-[20px] bg-surface-1 p-5 shadow-lg">
+                                <div className="mb-2 flex items-center gap-3 text-text-3">
+                                    <FaReceipt className="text-warning-text" />
                                     <span className="text-sm uppercase tracking-[0.16em]">Orders · {periodLabel}</span>
                                 </div>
                                 <p className="text-3xl font-semibold">{totals.totalOrders}</p>
                             </div>
 
-                            <div className="rounded-[20px] bg-[#2a2a2a] p-5 shadow-lg">
-                                <div className="mb-2 flex items-center gap-3 text-[#ababab]">
-                                    <FaChartPie className="text-[#8ad0ff]" />
+                            <div className="rounded-[20px] bg-surface-1 p-5 shadow-lg">
+                                <div className="mb-2 flex items-center gap-3 text-text-3">
+                                    <FaChartPie className="text-info" />
                                     <span className="text-sm uppercase tracking-[0.16em]">Avg Ticket · {periodLabel}</span>
                                 </div>
                                 <p className="text-3xl font-semibold">₹{Math.round(totals.averageTicket).toLocaleString()}</p>
@@ -486,42 +486,42 @@ const AdminSettings = () => {
 
                         {activeTab === "sales" ? (
                             <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
-                                <section className="rounded-[24px] bg-[#2a2a2a] p-5 shadow-lg">
+                                <section className="rounded-[24px] bg-surface-1 p-5 shadow-lg">
                                     <div className="mb-5 flex items-center justify-between gap-3">
                                         <h2 className="text-xl font-semibold">Sales Overview</h2>
                                         <div className="flex flex-wrap items-center gap-2">
                                             <button
                                                 type="button"
                                                 onClick={() => setReportPeriod("daily")}
-                                                className={`rounded-[8px] px-3 py-1 text-xs font-semibold transition ${reportPeriod === "daily" ? "bg-[#d3d3d3] text-[#1a1a1a]" : "bg-[#3a3a3a] text-[#ababab]"}`}
+                                                className={`rounded-[8px] px-3 py-1 text-xs font-semibold transition ${reportPeriod === "daily" ? "bg-accent text-ink" : "bg-surface-2 text-text-3"}`}
                                             >
                                                 Daily
                                             </button>
                                             <button
                                                 type="button"
                                                 onClick={() => setReportPeriod("weekly")}
-                                                className={`rounded-[8px] px-3 py-1 text-xs font-semibold transition ${reportPeriod === "weekly" ? "bg-[#d3d3d3] text-[#1a1a1a]" : "bg-[#3a3a3a] text-[#ababab]"}`}
+                                                className={`rounded-[8px] px-3 py-1 text-xs font-semibold transition ${reportPeriod === "weekly" ? "bg-accent text-ink" : "bg-surface-2 text-text-3"}`}
                                             >
                                                 Weekly
                                             </button>
                                             <button
                                                 type="button"
                                                 onClick={() => setReportPeriod("monthly")}
-                                                className={`rounded-[8px] px-3 py-1 text-xs font-semibold transition ${reportPeriod === "monthly" ? "bg-[#d3d3d3] text-[#1a1a1a]" : "bg-[#3a3a3a] text-[#ababab]"}`}
+                                                className={`rounded-[8px] px-3 py-1 text-xs font-semibold transition ${reportPeriod === "monthly" ? "bg-accent text-ink" : "bg-surface-2 text-text-3"}`}
                                             >
                                                 Monthly
                                             </button>
                                             <button
                                                 type="button"
                                                 onClick={() => setReportPeriod("yearly")}
-                                                className={`rounded-[8px] px-3 py-1 text-xs font-semibold transition ${reportPeriod === "yearly" ? "bg-[#d3d3d3] text-[#1a1a1a]" : "bg-[#3a3a3a] text-[#ababab]"}`}
+                                                className={`rounded-[8px] px-3 py-1 text-xs font-semibold transition ${reportPeriod === "yearly" ? "bg-accent text-ink" : "bg-surface-2 text-text-3"}`}
                                             >
                                                 Yearly
                                             </button>
                                             <button
                                                 type="button"
                                                 onClick={() => setReportPeriod("date")}
-                                                className={`rounded-[8px] px-3 py-1 text-xs font-semibold transition ${reportPeriod === "date" ? "bg-[#d3d3d3] text-[#1a1a1a]" : "bg-[#3a3a3a] text-[#ababab]"}`}
+                                                className={`rounded-[8px] px-3 py-1 text-xs font-semibold transition ${reportPeriod === "date" ? "bg-accent text-ink" : "bg-surface-2 text-text-3"}`}
                                             >
                                                 Specific date
                                             </button>
@@ -533,20 +533,20 @@ const AdminSettings = () => {
                                                         if (event.target.value) setSelectedDate(event.target.value);
                                                     }}
                                                     aria-label="Select revenue date"
-                                                    className="rounded-[8px] border border-[#555] bg-[#1f1f1f] px-2 py-1 text-xs text-[#f5f5f5] outline-none focus:border-[#d3d3d3]"
+                                                    className="rounded-[8px] border border-border-strong bg-surface-0 px-2 py-1 text-xs text-text-1 outline-none focus:border-border-accent"
                                                 />
                                             )}
                                             <button
                                                 type="button"
                                                 onClick={exportReportToExcel}
-                                                className="rounded-[8px] bg-[#1f6fff] px-3 py-1 text-xs font-semibold text-white transition hover:bg-[#2a7fff]"
+                                                className="rounded-[8px] bg-info px-3 py-1 text-xs font-semibold text-solid-foreground transition hover:bg-info"
                                             >
                                                 Export Excel
                                             </button>
                                         </div>
                                     </div>
 
-                                    {reportMessage && <p className="mb-4 text-sm text-[#a7d7a7]">{reportMessage}</p>}
+                                    {reportMessage && <p className="mb-4 text-sm text-success-text">{reportMessage}</p>}
 
                                     <div className="flex flex-col gap-4">
                                         <div className="overflow-x-auto pb-4">
@@ -588,28 +588,28 @@ const AdminSettings = () => {
 
                                         <div className="grid gap-2 grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 text-center text-xs">
                                             {selectedReport.map((entry) => (
-                                                <div key={entry.key} className="rounded-[8px] bg-[#1f1f1f] p-2">
-                                                    <p className="font-medium text-[#d3d3d3] text-[11px]">{entry.label}</p>
-                                                    <p className="text-[#a6f0c7] text-[10px]">₹{entry.amount.toLocaleString()}</p>
-                                                    <p className="text-[#ababab] text-[9px]">{entry.orders} orders</p>
+                                                <div key={entry.key} className="rounded-[8px] bg-surface-0 p-2">
+                                                    <p className="font-medium text-text-2 text-[11px]">{entry.label}</p>
+                                                    <p className="text-success-text text-[10px]">₹{entry.amount.toLocaleString()}</p>
+                                                    <p className="text-text-3 text-[9px]">{entry.orders} orders</p>
                                                 </div>
                                             ))}
                                         </div>
                                     </div>
                                 </section>
 
-                                <section className="rounded-[24px] bg-[#2a2a2a] p-5 shadow-lg">
+                                <section className="rounded-[24px] bg-surface-1 p-5 shadow-lg">
                                     <h2 className="mb-5 text-xl font-semibold">Recent Sales</h2>
                                     <div className="space-y-3">
                                         {recentSales.map((sale) => (
-                                            <div key={`${sale.id}-${sale.time}`} className="flex items-center justify-between gap-3 rounded-[14px] bg-[#1f1f1f] p-3">
+                                            <div key={`${sale.id}-${sale.time}`} className="flex items-center justify-between gap-3 rounded-[14px] bg-surface-0 p-3">
                                                 <div>
                                                     <p className="font-medium">{sale.id}</p>
-                                                    <p className="text-xs text-[#ababab]">{sale.detail} · {sale.channel}</p>
+                                                    <p className="text-xs text-text-3">{sale.detail} · {sale.channel}</p>
                                                 </div>
                                                 <div className="text-right">
-                                                    <p className="font-semibold text-[#d3d3d3]">₹{sale.total}</p>
-                                                    <p className="text-xs text-[#ababab]">{sale.time}</p>
+                                                    <p className="font-semibold text-text-2">₹{sale.total}</p>
+                                                    <p className="text-xs text-text-3">{sale.time}</p>
                                                 </div>
                                             </div>
                                         ))}
@@ -618,10 +618,10 @@ const AdminSettings = () => {
                             </div>
                         ) : (
                             <div className="space-y-6">
-                                <section className="rounded-[24px] bg-[#2a2a2a] p-5 shadow-lg">
+                                <section className="rounded-[24px] bg-surface-1 p-5 shadow-lg">
                                     <div className="mb-5">
                                         <h2 className="text-xl font-semibold">Operations at a glance</h2>
-                                        <p className="mt-1 text-sm text-[#ababab]">Order activity for {periodLabel}; open orders are included in totals.</p>
+                                        <p className="mt-1 text-sm text-text-3">Order activity for {periodLabel}; open orders are included in totals.</p>
                                     </div>
                                     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                                         {[
@@ -630,8 +630,8 @@ const AdminSettings = () => {
                                             { label: "Items in orders", value: operationsSummary.unitsSold },
                                             { label: "Completion rate", value: `${operationsSummary.completionRate.toFixed(1)}%` },
                                         ].map((metric) => (
-                                            <div key={metric.label} className="rounded-[14px] bg-[#1f1f1f] p-4">
-                                                <p className="text-xs uppercase tracking-[0.12em] text-[#ababab]">{metric.label}</p>
+                                            <div key={metric.label} className="rounded-[14px] bg-surface-0 p-4">
+                                                <p className="text-xs uppercase tracking-[0.12em] text-text-3">{metric.label}</p>
                                                 <p className="mt-2 text-2xl font-semibold">{metric.value}</p>
                                             </div>
                                         ))}
@@ -639,62 +639,62 @@ const AdminSettings = () => {
                                 </section>
 
                                 <div className="grid gap-6 xl:grid-cols-3">
-                                    <section className="rounded-[24px] bg-[#2a2a2a] p-5 shadow-lg">
+                                    <section className="rounded-[24px] bg-surface-1 p-5 shadow-lg">
                                         <h2 className="mb-4 text-xl font-semibold">Orders by type</h2>
                                         <div className="space-y-3">
                                             {orderTypeBreakdown.length ? orderTypeBreakdown.map((entry) => (
-                                                <div key={entry.label} className="flex items-center justify-between gap-3 rounded-[12px] bg-[#1f1f1f] p-3">
+                                                <div key={entry.label} className="flex items-center justify-between gap-3 rounded-[12px] bg-surface-0 p-3">
                                                     <div>
                                                         <p className="font-medium">{entry.label}</p>
-                                                        <p className="text-xs text-[#ababab]">{entry.orders} order{entry.orders === 1 ? "" : "s"}</p>
+                                                        <p className="text-xs text-text-3">{entry.orders} order{entry.orders === 1 ? "" : "s"}</p>
                                                     </div>
-                                                    <p className="font-semibold text-[#a6f0c7]">₹{entry.total.toLocaleString()}</p>
+                                                    <p className="font-semibold text-success-text">₹{entry.total.toLocaleString()}</p>
                                                 </div>
-                                            )) : <p className="text-sm text-[#ababab]">No orders in this period.</p>}
+                                            )) : <p className="text-sm text-text-3">No orders in this period.</p>}
                                         </div>
                                     </section>
 
-                                    <section className="rounded-[24px] bg-[#2a2a2a] p-5 shadow-lg">
+                                    <section className="rounded-[24px] bg-surface-1 p-5 shadow-lg">
                                         <h2 className="mb-4 text-xl font-semibold">Order status</h2>
                                         <div className="space-y-3">
                                             {orderStatusBreakdown.length ? orderStatusBreakdown.map((entry) => (
-                                                <div key={entry.label} className="flex items-center justify-between gap-3 rounded-[12px] bg-[#1f1f1f] p-3">
+                                                <div key={entry.label} className="flex items-center justify-between gap-3 rounded-[12px] bg-surface-0 p-3">
                                                     <span className="capitalize">{entry.label}</span>
                                                     <span className="font-semibold">{entry.orders}</span>
                                                 </div>
-                                            )) : <p className="text-sm text-[#ababab]">No orders in this period.</p>}
+                                            )) : <p className="text-sm text-text-3">No orders in this period.</p>}
                                         </div>
                                     </section>
 
-                                    <section className="rounded-[24px] bg-[#2a2a2a] p-5 shadow-lg">
+                                    <section className="rounded-[24px] bg-surface-1 p-5 shadow-lg">
                                         <h2 className="mb-4 text-xl font-semibold">Busiest hours</h2>
                                         <div className="space-y-3">
                                             {hourlyActivity.length ? hourlyActivity.map((entry) => (
-                                                <div key={entry.hour} className="flex items-center justify-between gap-3 rounded-[12px] bg-[#1f1f1f] p-3">
+                                                <div key={entry.hour} className="flex items-center justify-between gap-3 rounded-[12px] bg-surface-0 p-3">
                                                     <div>
                                                         <p className="font-medium">{formatHour(entry.hour)}</p>
-                                                        <p className="text-xs text-[#ababab]">{entry.orders} order{entry.orders === 1 ? "" : "s"}</p>
+                                                        <p className="text-xs text-text-3">{entry.orders} order{entry.orders === 1 ? "" : "s"}</p>
                                                     </div>
-                                                    <p className="font-semibold text-[#a6f0c7]">₹{entry.total.toLocaleString()}</p>
+                                                    <p className="font-semibold text-success-text">₹{entry.total.toLocaleString()}</p>
                                                 </div>
-                                            )) : <p className="text-sm text-[#ababab]">No timestamped orders in this period.</p>}
+                                            )) : <p className="text-sm text-text-3">No timestamped orders in this period.</p>}
                                         </div>
                                     </section>
                                 </div>
 
                                 <div className="grid gap-6 xl:grid-cols-[1fr_1.4fr]">
-                                <section className="rounded-[24px] bg-[#2a2a2a] p-5 shadow-lg">
+                                <section className="rounded-[24px] bg-surface-1 p-5 shadow-lg">
                                     <h2 className="mb-5 text-xl font-semibold">Category Breakdown</h2>
                                     <div className="flex items-center justify-center">
                                         <div className="relative flex size-48 items-center justify-center rounded-full" style={{ background: pieGradient }}>
-                                            <div className="flex size-24 items-center justify-center rounded-full bg-[#1f1f1f] text-center text-sm font-semibold">
+                                            <div className="flex size-24 items-center justify-center rounded-full bg-surface-0 text-center text-sm font-semibold">
                                                 {categoryMix.reduce((sum, item) => sum + Number(item.value || 0), 0)}%
                                             </div>
                                         </div>
                                     </div>
                                     <div className="mt-5 space-y-2">
                                         {categoryMix.map((category) => (
-                                            <div key={category.label} className="flex items-center justify-between gap-3 text-sm text-[#d3d3d3]">
+                                            <div key={category.label} className="flex items-center justify-between gap-3 text-sm text-text-2">
                                                 <div className="flex items-center gap-2">
                                                     <span className="inline-block size-3 rounded-full" style={{ background: category.color || "#d3d3d3" }} />
                                                     {category.label}
@@ -705,21 +705,21 @@ const AdminSettings = () => {
                                     </div>
                                 </section>
 
-                                <section className="rounded-[24px] bg-[#2a2a2a] p-5 shadow-lg">
+                                <section className="rounded-[24px] bg-surface-1 p-5 shadow-lg">
                                     <h2 className="mb-5 text-xl font-semibold">Top Items</h2>
                                     <div className="space-y-4">
                                         {topItems.map((item, index) => (
-                                            <div key={item.name} className="rounded-[14px] bg-[#1f1f1f] p-3">
+                                            <div key={item.name} className="rounded-[14px] bg-surface-0 p-3">
                                                 <div className="mb-2 flex items-center justify-between gap-3">
                                                     <div>
                                                         <p className="font-medium">{index + 1}. {item.name}</p>
-                                                        <p className="text-xs text-[#ababab]">{item.sales} sold</p>
+                                                        <p className="text-xs text-text-3">{item.sales} sold</p>
                                                     </div>
-                                                    <p className="text-sm font-semibold text-[#a6f0c7]">₹{Number(item.revenue || 0).toLocaleString()}</p>
+                                                    <p className="text-sm font-semibold text-success-text">₹{Number(item.revenue || 0).toLocaleString()}</p>
                                                 </div>
-                                                <div className="h-2 overflow-hidden rounded-full bg-[#3a3a3a]">
+                                                <div className="h-2 overflow-hidden rounded-full bg-surface-2">
                                                     <div
-                                                        className="h-full rounded-full bg-[#d3d3d3]"
+                                                        className="h-full rounded-full bg-accent"
                                                         style={{
                                                             width: `${Math.min((Number(item.sales || 0) / Math.max(...topItems.map((it) => Number(it.sales || 0)), 1)) * 100, 100)}%`,
                                                         }}

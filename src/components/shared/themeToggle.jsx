@@ -10,7 +10,7 @@ export const getStoredTheme = () => {
 
 export const applyTheme = (nextTheme) => {
     const safeTheme = nextTheme === "light" ? "light" : "dark";
-    document.body.classList.toggle("theme-light", safeTheme === "light");
+    document.documentElement.dataset.theme = safeTheme;
     document.documentElement.style.colorScheme = safeTheme;
     localStorage.setItem(THEME_KEY, safeTheme);
     return safeTheme;
@@ -35,7 +35,7 @@ const ThemeToggle = () => {
                 event.stopPropagation();
                 setTheme(nextTheme);
             }}
-            className="flex size-10 items-center justify-center rounded-full text-[#ababab] transition-colors hover:bg-[#d3d3d3] hover:text-[#1a1a1a]"
+            className="flex size-10 items-center justify-center rounded-full text-text-3 transition-colors hover:bg-accent hover:text-ink"
             aria-label={`Switch to ${nextTheme} mode`}
             title={`Switch to ${nextTheme} mode`}
         >

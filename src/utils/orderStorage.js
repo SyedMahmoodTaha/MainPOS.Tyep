@@ -2,7 +2,10 @@ import { getCurrentUser } from "./auth";
 import { DEFAULT_FIELD_LABELS, defaultBillTemplates, readLocalBillTemplates } from "./billTemplates";
 import { readCatalogAsync, saveCatalog } from "./catalog";
 import { consumeIngredientsForOrder } from "./inventory";
-import { pushOrdersToHost } from "./networkSync";
+import { getSyncSettings, pushOrdersToHost } from "./networkSync";
+import { getCachedOrdersRevision, readCachedOrders, replaceCachedOrders } from "./orderCache";
+import { notifyUser } from "./interactions";
+import { getCartLineTotal } from "./billMath";
 
 export const ORDERS_STORAGE_KEY = "tyep-orders-v2";
 const LEGACY_ORDERS_STORAGE_KEY = "tyep-orders";
@@ -13,6 +16,7 @@ const THERMAL_PRINTABLE_WIDTH_MM = { 58: 48, 80: 72 };
 
 const WEB_PRINTER_SETTINGS_KEY = "tyep-printer-settings-v1";
 const WEB_SYNC_SETTINGS_KEY = "tyep-sync-settings-v1";
+let orderWriteChain = Promise.resolve();
 const normalizeDotsPerLine = (value, fallback = 576) => (
     [576, 512, 384].includes(Number(value)) ? Number(value) : fallback
 );
@@ -151,47 +155,109 @@ export const getNextBillNumber = () => String(getNextDailySequenceNumber(BILL_SE
 export const getNextTokenNumber = () => String(getNextDailySequenceNumber(TOKEN_SEQUENCE_STORAGE_KEY, "token number"));
 
 export const readOrders = () => {
+    return readCachedOrders();
+};
+
+const readLegacyOrders = () => {
+    if (typeof localStorage === "undefined") return [];
+    const ordersById = new Map();
+    for (const storageKey of [ORDERS_STORAGE_KEY, LEGACY_ORDERS_STORAGE_KEY]) {
+        const serializedOrders = localStorage.getItem(storageKey);
+        if (!serializedOrders) continue;
+        const savedOrders = JSON.parse(serializedOrders);
+        if (!Array.isArray(savedOrders)) throw new Error(`Saved orders in ${storageKey} are not a list.`);
+        for (const order of savedOrders) {
+            if (!order || typeof order !== "object" || order.id === undefined || order.id === null) {
+                throw new Error(`Saved orders in ${storageKey} contain an invalid order.`);
+            }
+            const id = String(order.id);
+            const existing = ordersById.get(id);
+            const savedAt = Date.parse(order.updatedAt || order.createdAt || "");
+            const existingAt = Date.parse(existing?.updatedAt || existing?.createdAt || "");
+            if (!existing || (Number.isFinite(savedAt) && savedAt > existingAt)) ordersById.set(id, order);
+        }
+    }
+    return [...ordersById.values()];
+};
+
+const migrateLegacyOrders = async (databaseOrders, saveOrders) => {
+    if (typeof localStorage === "undefined") return databaseOrders;
+    const legacyOrders = readLegacyOrders();
+    if (!legacyOrders.length) return databaseOrders;
+
+    const ordersById = new Map(databaseOrders.map((order) => [String(order.id), order]));
+    for (const legacyOrder of legacyOrders) {
+        const id = String(legacyOrder.id);
+        const existing = ordersById.get(id);
+        const legacyUpdatedAt = Date.parse(legacyOrder.updatedAt || legacyOrder.createdAt || "");
+        const existingUpdatedAt = Date.parse(existing?.updatedAt || existing?.createdAt || "");
+        if (!existing || (Number.isFinite(legacyUpdatedAt) && legacyUpdatedAt > existingUpdatedAt)) {
+            ordersById.set(id, legacyOrder);
+        }
+    }
+    const mergedOrders = [...ordersById.values()];
+    let savedOrders = mergedOrders.length === databaseOrders.length
+        && mergedOrders.every((order, index) => JSON.stringify(order) === JSON.stringify(databaseOrders[index]))
+        ? databaseOrders
+        : null;
+    if (!savedOrders) {
+        if (typeof saveOrders !== "function") throw new Error("SQLite cannot safely migrate the saved orders.");
+        savedOrders = await saveOrders(mergedOrders);
+    }
+    if (!Array.isArray(savedOrders)) throw new Error("SQLite did not confirm the saved orders.");
+    localStorage.removeItem(ORDERS_STORAGE_KEY);
     localStorage.removeItem(LEGACY_ORDERS_STORAGE_KEY);
-    try {
-        return JSON.parse(localStorage.getItem(ORDERS_STORAGE_KEY)) || [];
-    } catch {
-        return [];
+    return savedOrders;
+};
+
+const reportOrderStorageError = (error) => {
+    console.error("Could not save orders:", error);
+    if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("tyep-orders-storage-error", {
+            detail: { message: error instanceof Error ? error.message : String(error) },
+        }));
     }
 };
 
-const persistOrdersToDb = async (orders) => {
-    if (!window.tyepDesktop || !window.tyepDesktop.saveOrders) return;
-    try {
-        await window.tyepDesktop.saveOrders(orders);
+const persistOrdersToDb = (orders, deletedOrderIds = []) => {
+    const ordersToSave = [...orders];
+    const revisionAtQueue = getCachedOrdersRevision();
+    const write = orderWriteChain.catch(() => {}).then(async () => {
+        const settings = await getSyncSettings();
+        if (settings?.mode === "client") {
+            await pushOrdersToHost(ordersToSave, deletedOrderIds);
+            return ordersToSave;
+        }
+        if (!window.tyepDesktop?.saveOrders) return ordersToSave;
+        const savedOrders = await window.tyepDesktop.saveOrders(ordersToSave);
+        if (!Array.isArray(savedOrders)) throw new Error("SQLite did not confirm the saved orders.");
+        if (getCachedOrdersRevision() === revisionAtQueue) replaceCachedOrders(savedOrders);
         window.dispatchEvent(new Event("tyep-customers-updated"));
-    } catch (error) {
-        console.error("Could not save orders to SQLite:", error);
-    }
+        if (settings?.mode === "host") await pushOrdersToHost(savedOrders);
+        return savedOrders;
+    });
+    orderWriteChain = write;
+    void write.catch(reportOrderStorageError);
+    return write;
 };
+
+export const flushOrderWrites = () => orderWriteChain;
 
 export const hydrateOrdersFromDb = async () => {
-    if (!window.tyepDesktop || !window.tyepDesktop.getOrders) return readOrders();
-    try {
-        const dbOrders = await window.tyepDesktop.getOrders();
-        if (Array.isArray(dbOrders)) {
-            localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(dbOrders));
-            window.dispatchEvent(new Event("tyep-orders-updated"));
-            return dbOrders;
-        }
-    } catch (error) {
-        console.error("Could not load orders from SQLite:", error);
-    }
-    return readOrders();
+    if (!window.tyepDesktop?.getOrders) return readOrders();
+    const settings = await getSyncSettings();
+    if (settings?.mode === "client") return replaceCachedOrders([]);
+
+    const databaseOrders = await window.tyepDesktop.getOrders();
+    if (!Array.isArray(databaseOrders)) throw new Error("SQLite returned an invalid order list.");
+    const orders = await migrateLegacyOrders(databaseOrders, window.tyepDesktop.saveOrders);
+    return replaceCachedOrders(orders);
 };
 
 export const appendOrder = (order) => {
     const orders = [{ ...order, updatedAt: order.updatedAt || order.createdAt || new Date().toISOString() }, ...readOrders()];
-    localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(orders));
-    if (window.tyepDesktop && window.tyepDesktop.saveOrders) {
-        void persistOrdersToDb(orders);
-    }
-    void pushOrdersToHost(orders);
-    window.dispatchEvent(new CustomEvent("tyep-orders-updated", { detail: { orderId: order.id } }));
+    replaceCachedOrders(orders, { orderId: order.id });
+    void persistOrdersToDb(orders);
     return order;
 };
 
@@ -199,12 +265,8 @@ export const updateOrder = (orderId, changes) => {
     const orders = readOrders().map((order) => order.id === orderId
         ? { ...order, ...changes, updatedAt: new Date().toISOString() }
         : order);
-    localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(orders));
-    if (window.tyepDesktop && window.tyepDesktop.saveOrders) {
-        void persistOrdersToDb(orders);
-    }
-    void pushOrdersToHost(orders);
-    window.dispatchEvent(new CustomEvent("tyep-orders-updated", { detail: { orderId } }));
+    replaceCachedOrders(orders, { orderId });
+    void persistOrdersToDb(orders);
     return orders.find((order) => order.id === orderId);
 };
 
@@ -281,24 +343,18 @@ export const removeOrder = (orderId) => {
             }
         }
     }
-    localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(remainingOrders));
-    if (window.tyepDesktop && window.tyepDesktop.saveOrders) {
-        void persistOrdersToDb(remainingOrders);
-    }
-    void pushOrdersToHost(remainingOrders, removedOrder ? [String(orderId)] : []);
-    window.dispatchEvent(new Event("tyep-orders-updated"));
+    replaceCachedOrders(remainingOrders);
+    void persistOrdersToDb(remainingOrders, removedOrder ? [String(orderId)] : []);
 };
 
 export const resetOrderData = () => {
     const deletedOrderIds = readOrders().map((order) => String(order.id));
     localStorage.removeItem(ORDERS_STORAGE_KEY);
+    localStorage.removeItem(LEGACY_ORDERS_STORAGE_KEY);
     localStorage.removeItem(BILL_SEQUENCE_STORAGE_KEY);
     localStorage.removeItem(TOKEN_SEQUENCE_STORAGE_KEY);
-    if (window.tyepDesktop && window.tyepDesktop.saveOrders) {
-        void persistOrdersToDb([]);
-    }
-    void pushOrdersToHost([], deletedOrderIds);
-    window.dispatchEvent(new Event("tyep-orders-updated"));
+    replaceCachedOrders([]);
+    void persistOrdersToDb([], deletedOrderIds);
 };
 
 export const resetBillSequence = () => {
@@ -375,7 +431,7 @@ export const renderReceiptHtml = (order, destination, configuredOptions = {}, pr
         ? `${String(createdAt.getDate()).padStart(2, "0")}/${String(createdAt.getMonth() + 1).padStart(2, "0")}/${String(createdAt.getFullYear()).slice(-2)} ${String(createdAt.getHours()).padStart(2, "0")}:${String(createdAt.getMinutes()).padStart(2, "0")}`
         : createdAt.toLocaleString();
     const items = order.cart.map((item) => `
-        <tr><td class="${isKotLayout ? "kot-item-name" : ""}">${escapeHtml(item.name).replaceAll("\n", "<br>")}${item.note ? `<small>${escapeHtml(item.note)}</small>` : ""}</td><td>${item.quantity}</td>${options.itemPrice ? `<td>₹${Math.round(item.price * item.quantity)}</td>` : ""}</tr>
+        <tr><td class="${isKotLayout ? "kot-item-name" : ""}">${escapeHtml(item.name).replaceAll("\n", "<br>")}${item.note ? `<small>${escapeHtml(item.note)}</small>` : ""}</td><td>${item.quantity}</td>${options.itemPrice ? `<td>₹${Math.round(getCartLineTotal(item))}</td>` : ""}</tr>
     `).join("");
     const logoSrc = template.logoDataUrl || new URL(`${import.meta.env.BASE_URL}Logo.png`, window.location.href).href;
     const footerLines = [
@@ -415,7 +471,7 @@ export const renderReceiptHtml = (order, destination, configuredOptions = {}, pr
             : { item: 34, quantity: 12, price: 26, amount: 28 };
         const orderItems = Array.isArray(order.cart) ? order.cart : [];
         const totalQuantity = orderItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
-        const itemSubtotal = orderItems.reduce((sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 0), 0);
+        const itemSubtotal = orderItems.reduce((sum, item) => sum + getCartLineTotal(item), 0);
         const subtotal = Number(order.subtotal ?? itemSubtotal);
         const receiptDateTime = Number.isNaN(createdAt.getTime())
             ? ""
@@ -428,7 +484,7 @@ export const renderReceiptHtml = (order, destination, configuredOptions = {}, pr
         const itemRows = orderItems.map((item) => {
             const quantity = Number(item.quantity || 0);
             const price = Number(item.price || 0);
-            return `<tr><td class="item-name">${escapeHtml(item.name || "")}${item.note && options.note ? `<small>${escapeHtml(item.note)}</small>` : ""}</td><td class="numeric">${quantity}</td>${options.itemPrice ? `<td class="numeric">${price.toFixed(2)}</td>` : ""}<td class="numeric">${(price * quantity).toFixed(2)}</td></tr>`;
+            return `<tr><td class="item-name">${escapeHtml(item.name || "")}${item.note && options.note ? `<small>${escapeHtml(item.note)}</small>` : ""}</td><td class="numeric">${quantity}</td>${options.itemPrice ? `<td class="numeric">${price.toFixed(2)}</td>` : ""}<td class="numeric">${getCartLineTotal(item).toFixed(2)}</td></tr>`;
         }).join("");
         const logoMarkup = options.logo
             ? `<div class="logo"><img src="${escapeHtml(logoSrc)}" alt="Lassi Shop logo"></div>`
@@ -771,7 +827,14 @@ export const printOrder = async (order, destination, { includeKitchenCopy = true
         }
         return true;
     } catch (error) {
-        window.alert(error.message);
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        const isPrinterUnavailable = /\boffline\b|\bbusy\b|could not connect|connection refused|timed out|not responding/i.test(errorMessage);
+        notifyUser(
+            isPrinterUnavailable
+                ? `Printer offline or not responding. Check its power and connection. ${errorMessage}`
+                : errorMessage,
+            { kind: isPrinterUnavailable ? "warning" : "error" },
+        );
         return false;
     }
 };

@@ -1,14 +1,30 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { FaArrowLeft, FaChevronDown, FaChevronUp, FaClockRotateLeft, FaMinus, FaPlus, FaTrashCan } from "react-icons/fa6";
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { FaArrowLeft, FaChevronDown, FaChevronUp, FaClockRotateLeft, FaTrashCan } from "react-icons/fa6";
 import { FaRegStickyNote } from "react-icons/fa";
 import { MdOutlineTableBar } from "react-icons/md";
 import { FaShoppingCart } from "react-icons/fa";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { appendOrder, getNextBillNumber, getNextTokenNumber, printOrder, readOrders, recordKotPrint, updateOrder } from "../utils/orderStorage";
+import MenuItemCard from "../components/orders/MenuItemCard";
+import CurrentOrderItems from "../components/orders/CurrentOrderItems";
+import PasteOrderPreview from "../components/orders/PasteOrderPreview";
+import { appendOrder, flushOrderWrites, getNextBillNumber, getNextTokenNumber, printOrder, readOrders, recordKotPrint, updateOrder } from "../utils/orderStorage";
+import { getSyncSettings, pushHeldOrdersToHost } from "../utils/networkSync";
+import { readCachedHeldOrders, replaceCachedHeldOrders, saveHeldOrdersToDb } from "../utils/heldOrderStorage";
+import { replaceCachedOrders } from "../utils/orderCache";
 import { readCatalog, readCatalogAsync, readTables, readTablesAsync } from "../utils/catalog";
 import { getCustomerByPhone, getCustomerId, normalizeCustomerPhone } from "../utils/customers";
 import { createDeliveryDispatch, getFrequentlyUsedItems, ORDER_SCHEMA_VERSION } from "../utils/orderModel";
 import { calculateBill, toPaise } from "../utils/billMath";
+import {
+    getOrderMenuOptions,
+    getPasteLineTotal,
+    getPasteLineUnitPrice,
+    getSuggestedPriceChoice,
+    matchOrderItemToMenu,
+    parsePasteOrders,
+} from "../utils/pasteOrder";
+import { measureNextPaint } from "../utils/devPerfProbe";
+import { getInteractionOrigin, notifyUser, showUndoToast } from "../utils/interactions";
 const orderCharges = { Parcel: "", Takeaway: "", Delivery: "" };
 
 const formatCurrency = (amount) => new Intl.NumberFormat("en-IN", {
@@ -82,7 +98,12 @@ const orderTypeFields = {
 };
 
 const getOrderDetailsForType = (type, details = {}) => Object.fromEntries(
-    (orderTypeFields[type] || [])
+    (type === "Table" ? [
+        ...orderTypeFields.Table,
+        { name: "customerName" },
+        { name: "phone" },
+        { name: "address" },
+    ] : (orderTypeFields[type] || []))
         .map(({ name }) => [name, name === "phone" ? normalizeCustomerPhone(details[name]) : details[name]])
         .filter(([, value]) => value !== undefined && value !== null && value !== ""),
 );
@@ -138,37 +159,85 @@ const NewOrder = () => {
     const [retryAction, setRetryAction] = useState(null);
     const [actionInProgress, setActionInProgress] = useState(false);
     const [menuSearch, setMenuSearch] = useState("");
-    const [heldOrders, setHeldOrders] = useState(() => {
-        try {
-            return JSON.parse(localStorage.getItem("tyep-held-orders")) || [];
-        } catch {
-            return [];
-        }
-    });
+    const [heldOrders, setHeldOrdersState] = useState(readCachedHeldOrders);
     const [activeHeldOrderId, setActiveHeldOrderId] = useState(null);
     const [holdDrawerOpen, setHoldDrawerOpen] = useState(false);
+    const [holdDrawerOrigin, setHoldDrawerOrigin] = useState(null);
     const [orderNote, setOrderNote] = useState("");
+    const [pasteOrders, setPasteOrders] = useState([]);
+    const [pasteOrderIndex, setPasteOrderIndex] = useState(0);
+    const [pastePreviewOpen, setPastePreviewOpen] = useState(false);
+    const [pasteWaitingForBill, setPasteWaitingForBill] = useState(false);
+    const [pasteReading, setPasteReading] = useState(false);
     const [noteModal, setNoteModal] = useState(null);
+    const [noteModalClosing, setNoteModalClosing] = useState(false);
+    const [noteOrigin, setNoteOrigin] = useState(null);
     const [noteDraft, setNoteDraft] = useState("");
     const [variationItem, setVariationItem] = useState(null);
+    const [variationClosing, setVariationClosing] = useState(false);
+    const [variationOrigin, setVariationOrigin] = useState(null);
     const [tableCollision, setTableCollision] = useState(null);
     const [isEditingExistingOrder, setIsEditingExistingOrder] = useState(false);
     const [customerLookupMessage, setCustomerLookupMessage] = useState("");
     const existingOrderRef = useRef(null);
+    const heldOrdersRef = useRef(heldOrders);
     const originalCartRef = useRef([]);
     const autoFilledCustomerRef = useRef(null);
     const orderListRef = useRef(null);
+    const holdPanelRef = useRef(null);
+    const notePanelRef = useRef(null);
+    const variationPanelRef = useRef(null);
+
+    useLayoutEffect(() => {
+        const panel = notePanelRef.current;
+        if (!panel || !noteOrigin) return;
+        const rect = panel.getBoundingClientRect();
+        const x = Math.min(rect.width, Math.max(0, noteOrigin.x - rect.left));
+        const y = Math.min(rect.height, Math.max(0, noteOrigin.y - rect.top));
+        panel.style.setProperty("--interaction-origin", `${x}px ${y}px`);
+    }, [noteModal, noteOrigin]);
+
+    useLayoutEffect(() => {
+        const panel = variationPanelRef.current;
+        if (!panel || !variationOrigin) return;
+        const rect = panel.getBoundingClientRect();
+        const x = Math.min(rect.width, Math.max(0, variationOrigin.x - rect.left));
+        const y = Math.min(rect.height, Math.max(0, variationOrigin.y - rect.top));
+        panel.style.setProperty("--interaction-origin", `${x}px ${y}px`);
+    }, [variationItem, variationOrigin]);
+    const updateHeldOrders = useCallback((update) => {
+        const nextOrders = typeof update === "function" ? update(heldOrdersRef.current) : update;
+        heldOrdersRef.current = nextOrders;
+        setHeldOrdersState(nextOrders);
+        replaceCachedHeldOrders(nextOrders);
+        void (async () => {
+            const settings = await getSyncSettings();
+            if (settings?.mode === "client") {
+                if (!settings.enabled || !settings.host) throw new Error("The client is not connected to a host. This held order was not saved.");
+                await pushHeldOrdersToHost(nextOrders);
+                return;
+            }
+            await saveHeldOrdersToDb(nextOrders);
+        })().catch((error) => {
+            console.error("Could not save held orders:", error);
+            setActionMessage(`Held order not saved: ${error instanceof Error ? error.message : String(error)}`);
+        });
+    }, []);
     const menuItems = catalog.menuItems;
-    const categories = [
+    const pasteMenuOptions = useMemo(() => getOrderMenuOptions(menuItems), [menuItems]);
+    const categories = useMemo(() => [
         "Favourites",
         "Frequently Used",
         ...catalog.categories.filter((category) => !["favourites", "favorites", "frequently used"].includes(String(category).toLowerCase())),
-    ];
+    ], [catalog.categories]);
     const frequentlyUsedItems = useMemo(
         () => getFrequentlyUsedItems(menuItems, orderHistory),
         [menuItems, orderHistory],
     );
-    const itemByCode = new Map(menuItems.filter((item) => String(item.code || "").trim()).map((item) => [String(item.code).trim(), item]));
+    const itemByCode = useMemo(
+        () => new Map(menuItems.filter((item) => String(item.code || "").trim()).map((item) => [String(item.code).trim(), item])),
+        [menuItems],
+    );
 
     useEffect(() => {
         readCatalogAsync().then(setCatalog);
@@ -225,6 +294,83 @@ const NewOrder = () => {
     }, [orderDetails.phone, orderType]);
 
     useEffect(() => {
+        const refreshHeldOrders = () => {
+            const latestHeldOrders = readCachedHeldOrders();
+            heldOrdersRef.current = latestHeldOrders;
+            setHeldOrdersState(latestHeldOrders);
+        };
+        const showHeldOrderSyncError = (event) => setActionMessage(event.detail?.message || "The host did not confirm the held order.");
+        window.addEventListener("tyep-held-orders-updated", refreshHeldOrders);
+        window.addEventListener("tyep-held-orders-sync-error", showHeldOrderSyncError);
+        return () => {
+            window.removeEventListener("tyep-held-orders-updated", refreshHeldOrders);
+            window.removeEventListener("tyep-held-orders-sync-error", showHeldOrderSyncError);
+        };
+    }, []);
+
+    useEffect(() => {
+        if (cart.length > 0) {
+            orderListRef.current?.scrollTo({ top: orderListRef.current.scrollHeight, behavior: "smooth" });
+        }
+    }, [cart.length]);
+
+    useEffect(() => {
+        const refreshCatalog = () => readCatalogAsync().then(setCatalog);
+        window.addEventListener("tyep-catalog-updated", refreshCatalog);
+        return () => window.removeEventListener("tyep-catalog-updated", refreshCatalog);
+    }, []);
+
+    const addToCart = useCallback((menuItem, variation = null) => {
+        const selectedVariationName = String(variation?.name || menuItem.variationName || getCartVariationName(menuItem));
+        const productId = getCartProductValue(menuItem);
+        const cartId = `${productId}:${selectedVariationName || "base"}`;
+        const cartItem = {
+            ...menuItem,
+            ...(variation ? {
+                name: `${menuItem.name} - ${variation.name}`,
+                price: variation.price,
+            } : {}),
+            ...(selectedVariationName ? { variationName: selectedVariationName } : {}),
+            productId,
+            id: cartId,
+            quantity: 1,
+            note: "",
+        };
+        setCart((currentCart) => {
+            const existingItem = currentCart.find((item) => (
+                getCartProductId(item) === String(productId)
+                && getCartVariationName(item) === selectedVariationName
+                && Number(item.price) === Number(cartItem.price)
+                && !String(item.note || "").trim()
+                && !item.pasteImported
+            ));
+            if (existingItem) {
+                return currentCart.map((item) => item.id === existingItem.id
+                    ? { ...item, quantity: item.quantity + 1 }
+                    : item);
+            }
+            const matchingLineCount = currentCart.filter((item) => (
+                String(item.id) === cartId || String(item.id).startsWith(`${cartId}:line:`)
+            )).length;
+            const uniqueId = matchingLineCount > 0
+                ? `${cartId}:line:${matchingLineCount + 1}`
+                : cartId;
+            return [...currentCart, { ...cartItem, id: uniqueId }];
+        });
+    }, []);
+
+    const selectMenuItem = useCallback((menuItem, event) => {
+        if (menuItem.variations?.length) {
+            setVariationOrigin(getInteractionOrigin(event?.currentTarget));
+            setVariationClosing(false);
+            setVariationItem(menuItem);
+        } else {
+            measureNextPaint("cart-tap-to-paint");
+            addToCart(menuItem);
+        }
+    }, [addToCart]);
+
+    useEffect(() => {
         const existingOrder = location.state?.existingOrder;
         if (existingOrder && existingOrderRef.current?.id !== existingOrder.id) {
             setTableCollision(null);
@@ -266,109 +412,85 @@ const NewOrder = () => {
         setOrderType("Table");
         setOrderDetails({ tableNumber });
         window.history.replaceState({}, document.title);
-    }, [location.state]);
-
-    useEffect(() => {
-        localStorage.setItem("tyep-held-orders", JSON.stringify(heldOrders));
-    }, [heldOrders]);
-
-    useEffect(() => {
-        if (cart.length > 0) {
-            orderListRef.current?.scrollTo({ top: orderListRef.current.scrollHeight, behavior: "smooth" });
-        }
-    }, [cart.length]);
-
-    useEffect(() => {
-        const refreshCatalog = () => readCatalogAsync().then(setCatalog);
-        window.addEventListener("tyep-catalog-updated", refreshCatalog);
-        return () => window.removeEventListener("tyep-catalog-updated", refreshCatalog);
-    }, []);
-
-    const addToCart = (menuItem, variation = null) => {
-        const selectedVariationName = String(variation?.name || menuItem.variationName || getCartVariationName(menuItem));
-        const productId = getCartProductValue(menuItem);
-        const cartId = `${productId}:${selectedVariationName || "base"}`;
-        const cartItem = {
-            ...menuItem,
-            ...(variation ? {
-                name: `${menuItem.name} - ${variation.name}`,
-                price: variation.price,
-            } : {}),
-            ...(selectedVariationName ? { variationName: selectedVariationName } : {}),
-            productId,
-            id: cartId,
-            quantity: 1,
-            note: "",
-        };
-        setCart((currentCart) => {
-            const existingItem = currentCart.find((item) => (
-                getCartProductId(item) === String(productId)
-                && getCartVariationName(item) === selectedVariationName
-                && Number(item.price) === Number(cartItem.price)
-                && !String(item.note || "").trim()
-            ));
-            if (existingItem) {
-                return currentCart.map((item) => item.id === existingItem.id
-                    ? { ...item, quantity: item.quantity + 1 }
-                    : item);
-            }
-            const matchingLineCount = currentCart.filter((item) => (
-                String(item.id) === cartId || String(item.id).startsWith(`${cartId}:line:`)
-            )).length;
-            const uniqueId = matchingLineCount > 0
-                ? `${cartId}:line:${matchingLineCount + 1}`
-                : cartId;
-            return [...currentCart, { ...cartItem, id: uniqueId }];
-        });
-    };
-
-    const selectMenuItem = (menuItem) => {
-        if (menuItem.variations?.length) setVariationItem(menuItem);
-        else addToCart(menuItem);
-    };
+    }, [addToCart, location.state]);
 
     const updateQuantity = (itemId, change) => {
         setCart((currentCart) => currentCart
-            .map((item) => item.id === itemId
-                ? { ...item, quantity: item.quantity + change }
-                : item)
+            .map((item) => {
+                if (item.id !== itemId) return item;
+                const quantity = item.quantity + change;
+                return {
+                    ...item,
+                    quantity,
+                    ...(item.lineTotal !== undefined ? { lineTotal: (toPaise(item.price) * quantity) / 100 } : {}),
+                };
+            })
             .filter((item) => item.quantity > 0));
+    };
+
+    const removeOneItem = (item) => {
+        if (item.quantity > 1) {
+            updateQuantity(item.id, -1);
+            return;
+        }
+        const itemIndex = cart.findIndex((currentItem) => currentItem.id === item.id);
+        updateQuantity(item.id, -1);
+        showUndoToast(`Removed ${item.name}`, () => {
+            setCart((currentCart) => {
+                const existing = currentCart.find((currentItem) => currentItem.id === item.id);
+                if (existing) {
+                    return currentCart.map((currentItem) => currentItem.id === item.id
+                        ? { ...currentItem, quantity: currentItem.quantity + item.quantity }
+                        : currentItem);
+                }
+                const restoredCart = [...currentCart];
+                restoredCart.splice(Math.min(itemIndex, restoredCart.length), 0, item);
+                return restoredCart;
+            });
+        });
     };
 
     const setItemQuantity = (itemId, value) => {
         const quantity = Number.parseInt(value, 10);
         setCart((currentCart) => currentCart
-            .map((item) => item.id === itemId
-                ? { ...item, quantity: Number.isNaN(quantity) ? 0 : Math.max(0, quantity) }
-                : item)
+            .map((item) => {
+                if (item.id !== itemId) return item;
+                const nextQuantity = Number.isNaN(quantity) ? 0 : Math.max(0, quantity);
+                return {
+                    ...item,
+                    quantity: nextQuantity,
+                    ...(item.lineTotal !== undefined ? { lineTotal: (toPaise(item.price) * nextQuantity) / 100 } : {}),
+                };
+            })
             .filter((item) => item.quantity > 0));
     };
 
     const charge = Number.parseFloat(charges[orderType]) || 0;
-    const bill = calculateBill({
+    const bill = useMemo(() => calculateBill({
         cart,
         deliveryCharge: orderType === "Delivery" ? charge : 0,
         parcelCharge: orderType === "Parcel" || orderType === "Takeaway" ? charge : 0,
-    });
+    }), [cart, charge, orderType]);
     const subtotal = bill.subtotal;
-    const selectedQuantityByProduct = cart.reduce((quantities, item) => {
+    const selectedQuantityByProduct = useMemo(() => cart.reduce((quantities, item) => {
         const productId = getCartProductId(item);
         if (productId) quantities.set(productId, (quantities.get(productId) || 0) + Number(item.quantity || 0));
         return quantities;
-    }, new Map());
+    }, new Map()), [cart]);
     const total = bill.total;
-    const visibleItems = selectedCategory === "Favourites"
+    const visibleItems = useMemo(() => selectedCategory === "Favourites"
         ? menuItems.filter((item) => item.favorite)
         : selectedCategory === "Frequently Used"
             ? frequentlyUsedItems
             : selectedCategory === "All"
                 ? menuItems
-                : menuItems.filter((item) => item.category === selectedCategory);
+                : menuItems.filter((item) => item.category === selectedCategory),
+    [frequentlyUsedItems, menuItems, selectedCategory]);
     const currentOrderFields = orderType ? orderTypeFields[orderType] : [];
-    const searchTerm = menuSearch.toLowerCase().trim();
-    const filteredItems = searchTerm
+    const searchTerm = useDeferredValue(menuSearch.toLowerCase().trim());
+    const filteredItems = useMemo(() => searchTerm
         ? visibleItems.filter((item) => isMenuItemMatch(item.name, searchTerm))
-        : visibleItems;
+        : visibleItems, [searchTerm, visibleItems]);
     const canPrint = Boolean(orderType);
     const handleDetailChange = (event) => {
         const { name, value } = event.target;
@@ -481,7 +603,7 @@ const NewOrder = () => {
             orderNote,
             label: orderType || "Unassigned order",
         };
-        setHeldOrders((currentOrders) => activeHeldOrderId
+        updateHeldOrders((currentOrders) => activeHeldOrderId
             ? currentOrders.map((order) => order.id === activeHeldOrderId ? heldOrder : order)
             : [...currentOrders, heldOrder]);
         setCart([]);
@@ -516,6 +638,22 @@ const NewOrder = () => {
         setHoldDrawerOpen(false);
     };
 
+    const closeNoteModal = () => setNoteModalClosing(true);
+
+    const finishNoteModalClose = (event) => {
+        if (event.target !== event.currentTarget || !noteModalClosing) return;
+        setNoteModal(null);
+        setNoteModalClosing(false);
+    };
+
+    const closeVariationModal = () => setVariationClosing(true);
+
+    const finishVariationClose = (event) => {
+        if (event.target !== event.currentTarget || !variationClosing) return;
+        setVariationItem(null);
+        setVariationClosing(false);
+    };
+
     const saveNote = () => {
         if (noteModal?.type === "order") {
             setOrderNote(noteDraft);
@@ -524,12 +662,114 @@ const NewOrder = () => {
                 ? { ...item, note: noteDraft }
                 : item));
         }
-        setNoteModal(null);
+        closeNoteModal();
     };
 
-    const openOrderNote = () => {
+    const openOrderNote = (event) => {
+        setNoteOrigin(getInteractionOrigin(event.currentTarget));
+        setNoteModalClosing(false);
         setNoteDraft(orderNote);
         setNoteModal({ type: "order" });
+    };
+
+    const cancelPasteOrders = () => {
+        setPasteOrders([]);
+        setPasteOrderIndex(0);
+        setPastePreviewOpen(false);
+        setPasteWaitingForBill(false);
+    };
+
+    const handlePasteOrder = async () => {
+        if (cart.length > 0 || isEditingExistingOrder || pasteReading) return;
+        setPasteReading(true);
+        setActionMessage("");
+        try {
+            const clipboardText = window.tyepDesktop?.readClipboardText
+                ? await window.tyepDesktop.readClipboardText()
+                : await navigator.clipboard?.readText();
+            if (typeof clipboardText !== "string" || !clipboardText.trim()) {
+                setActionMessage("Clipboard is empty. Copy a WhatsApp order first.");
+                return;
+            }
+
+            const parsedOrders = parsePasteOrders(clipboardText).map((order) => ({
+                ...order,
+                items: order.items.map((item) => {
+                    const matchResult = matchOrderItemToMenu(item.name, pasteMenuOptions);
+                    const nextItem = { ...item, ...matchResult };
+                    nextItem.priceChoice = getSuggestedPriceChoice(nextItem);
+                    return nextItem;
+                }),
+            }));
+            if (parsedOrders.length === 0) {
+                setActionMessage("No order items were found. Check that the copied message includes item names and prices.");
+                return;
+            }
+            setPasteOrders(parsedOrders);
+            setPasteOrderIndex(0);
+            setPasteWaitingForBill(false);
+            setPastePreviewOpen(true);
+        } catch (error) {
+            console.error("Could not read the copied WhatsApp order:", error);
+            setActionMessage(`Could not read the clipboard. Copy the order and try again. ${error?.message || ""}`.trim());
+        } finally {
+            setPasteReading(false);
+        }
+    };
+
+    const continuePasteOrders = () => {
+        if (!pasteWaitingForBill || pasteOrderIndex + 1 >= pasteOrders.length) return;
+        setPasteOrderIndex((index) => index + 1);
+        setPasteWaitingForBill(false);
+        setPastePreviewOpen(true);
+        setActionMessage("");
+    };
+
+    const addPastedOrderToBill = (order) => {
+        if (cart.length > 0 || isEditingExistingOrder) {
+            setActionMessage("Finish the current bill before adding a pasted order.");
+            return;
+        }
+        const importId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const importedItems = order.items.map((item, index) => {
+            const product = item.match?.menuItem;
+            const productId = item.match?.productId ?? `custom-${importId}-${index}`;
+            const unitPrice = getPasteLineUnitPrice(item);
+            return {
+                ...(product || {}),
+                id: `paste-${importId}-${index}`,
+                productId,
+                name: item.match?.name || item.name,
+                ...(item.match?.variationName ? { variationName: item.match.variationName } : {}),
+                price: unitPrice,
+                lineTotal: getPasteLineTotal(item),
+                quantity: item.quantity,
+                note: item.note || "",
+                pasteImported: true,
+                ...(product ? {} : { customItem: true }),
+            };
+        });
+        setCart(importedItems);
+        setOrderType(order.orderType);
+        setOrderTypeError("");
+        setOrderDetails({
+            ...order.orderDetails,
+            phone: normalizeCustomerPhone(order.orderDetails.phone),
+        });
+        setOrderNote("");
+        setCharges(orderCharges);
+        setPaymentStatus("due");
+        setDetailsOpen(order.orderType === "Delivery");
+        setSummaryOpen(false);
+        setPastePreviewOpen(false);
+
+        if (pasteOrderIndex + 1 < pasteOrders.length) {
+            setPasteWaitingForBill(true);
+            setActionMessage(`Order ${pasteOrderIndex + 1} added. Finish this bill to review Order ${pasteOrderIndex + 2} of ${pasteOrders.length}.`);
+        } else {
+            cancelPasteOrders();
+            setActionMessage("");
+        }
     };
     
     const clearOrder = () => {
@@ -554,6 +794,12 @@ const NewOrder = () => {
         setIsEditingExistingOrder(false);
         setExistingKotNumber(null);
         setKotPrintHistory([]);
+        if (pasteWaitingForBill && pasteOrderIndex + 1 < pasteOrders.length) {
+            setPasteOrderIndex((index) => index + 1);
+            setPasteWaitingForBill(false);
+            setPastePreviewOpen(true);
+            setActionMessage("");
+        }
     };
 
     const holdCollisionOrder = () => {
@@ -570,8 +816,7 @@ const NewOrder = () => {
             label: `Table ${orderDetails.tableNumber}`,
         };
         const nextHeldOrders = [...heldOrders, heldOrder];
-        localStorage.setItem("tyep-held-orders", JSON.stringify(nextHeldOrders));
-        setHeldOrders(nextHeldOrders);
+        updateHeldOrders(nextHeldOrders);
         navigate("/Tables", { state: { from: "/new-order", settleOrderId: tableCollision.id } });
     };
 
@@ -646,11 +891,14 @@ const NewOrder = () => {
             createdAt: existingOrderRef.current?.createdAt || new Date().toISOString(),
         };
 
+        let completionMessage = status === "saved" ? "Bill saved" : "KOT saved";
         setActionMessage("");
         setPrintError("");
         setRetryAction(null);
         setActionInProgress(true);
         let retryPrinter = null;
+        let orderSaved = false;
+        const previousOrders = readOrders();
 
         try {
             if (existingOrderRef.current) {
@@ -658,12 +906,14 @@ const NewOrder = () => {
             } else {
                 appendOrder(order);
             }
+            await flushOrderWrites();
+            orderSaved = true;
 
             if (!destination) {
-                setActionMessage("Saved");
                 if (activeHeldOrderId) {
-                    setHeldOrders((currentOrders) => currentOrders.filter((heldOrder) => heldOrder.id !== activeHeldOrderId));
+                    updateHeldOrders((currentOrders) => currentOrders.filter((heldOrder) => heldOrder.id !== activeHeldOrderId));
                 }
+                notifyUser(completionMessage, { kind: "completion" });
                 resetOrder();
                 return;
             }
@@ -674,19 +924,31 @@ const NewOrder = () => {
             let printed = false;
 
             if (status === "saved") {
+                completionMessage = "Bill saved and printed";
                 retryPrinter = () => printOrder(order, destination, printOptions);
                 printed = await retryPrinter();
                 if (!printed) throw new Error("The printer did not accept the bill.");
-                setActionMessage("Bill printed");
             } else if (!existingOrderRef.current) {
+                completionMessage = `KOT sent (${order.cart.length} new items)`;
                 retryPrinter = () => printOrder(order, destination, printOptions);
                 printed = await retryPrinter();
                 if (!printed) throw new Error("The kitchen printer did not accept the KOT.");
                 if (orderType === "Table") recordKotPrint(order, order.cart);
-                setActionMessage(`KOT sent (${order.cart.length} new items)`);
             } else {
                 const itemsToPrint = changedItems();
                 const itemsRemoved = removedItems();
+
+                if (itemsToPrint.length > 0 && itemsRemoved.length > 0) {
+                    completionMessage = "Kitchen ticket updated";
+                } else if (itemsToPrint.length > 0) {
+                    completionMessage = `KOT sent (${itemsToPrint.length} new items)`;
+                } else if (itemsRemoved.length > 0) {
+                    completionMessage = "Cancelled items sent to kitchen";
+                } else {
+                    notifyUser("No new items to send to the kitchen.", { kind: "warning" });
+                    resetOrder();
+                    return;
+                }
 
                 if (itemsRemoved.length > 0) {
                     const removalSlip = { ...order, cart: itemsRemoved, kotAction: "cancel-items" };
@@ -700,55 +962,57 @@ const NewOrder = () => {
                     printed = await retryPrinter();
                     if (!printed) throw new Error("The new kitchen items could not be printed.");
                     if (orderType === "Table") recordKotPrint(order, itemsToPrint);
-                    setActionMessage(`KOT sent (${itemsToPrint.length} new items)`);
-                } else if (itemsRemoved.length > 0) {
-                    setActionMessage("Cancelled items sent to kitchen");
-                } else {
-                    setActionMessage("No new items to send to the kitchen");
-                    resetOrder();
-                    return;
                 }
             }
 
             if (activeHeldOrderId) {
-                setHeldOrders((currentOrders) => currentOrders.filter((heldOrder) => heldOrder.id !== activeHeldOrderId));
+                updateHeldOrders((currentOrders) => currentOrders.filter((heldOrder) => heldOrder.id !== activeHeldOrderId));
             }
+            notifyUser(completionMessage, { kind: "completion" });
             resetOrder();
         } catch (error) {
             const message = error?.message || "Printing failed.";
-            setPrintError(`${message} The order is saved.`);
-            setRetryAction(() => async () => {
-                if (!retryPrinter) return;
-                setActionInProgress(true);
-                setPrintError("");
-                try {
-                    const printed = await retryPrinter();
-                    if (!printed) {
-                        setPrintError("Printing failed again. The order is saved.");
-                        return;
+            if (!orderSaved) {
+                replaceCachedOrders(previousOrders);
+                setPrintError(`Order was not saved. Printing was not attempted. ${message}`);
+                setRetryAction(null);
+            } else {
+                setPrintError(`${message} The order is saved.`);
+                setRetryAction(() => async () => {
+                    if (!retryPrinter) return;
+                    setActionInProgress(true);
+                    setPrintError("");
+                    try {
+                        const printed = await retryPrinter();
+                        if (!printed) {
+                            setPrintError("Printing failed again. The order is saved.");
+                            return;
+                        }
+                        if (status !== "saved") {
+                            if (!existingOrderRef.current) {
+                                if (orderType === "Table") recordKotPrint(order, order.cart);
+                            } else if (destination === "kitchen") {
+                                const itemsToPrint = changedItems();
+                                if (itemsToPrint.length > 0 && orderType === "Table") recordKotPrint(order, itemsToPrint);
+                            }
+                        }
+                        notifyUser(completionMessage, { kind: "completion" });
+                        resetOrder();
+                    } catch (retryError) {
+                        setPrintError(`${retryError?.message || "Printing failed."} The order is saved.`);
+                    } finally {
+                        setActionInProgress(false);
                     }
-                    if (status === "saved") setActionMessage("Bill printed");
-                    else if (!existingOrderRef.current) {
-                        if (orderType === "Table") recordKotPrint(order, order.cart);
-                        setActionMessage(`KOT sent (${order.cart.length} new items)`);
-                    } else if (destination === "kitchen") {
-                        const itemsToPrint = changedItems();
-                        if (itemsToPrint.length > 0 && orderType === "Table") recordKotPrint(order, itemsToPrint);
-                        setActionMessage(itemsToPrint.length > 0 ? `KOT sent (${itemsToPrint.length} new items)` : "Cancelled items sent to kitchen");
-                    }
-                    resetOrder();
-                } catch (retryError) {
-                    setPrintError(`${retryError?.message || "Printing failed."} The order is saved.`);
-                } finally {
-                    setActionInProgress(false);
-                }
-            });
+                });
+            }
         } finally {
             setActionInProgress(false);
         }
     };
 
-    const openItemNote = (item) => {
+    const openItemNote = (item, event) => {
+        setNoteOrigin(getInteractionOrigin(event.currentTarget));
+        setNoteModalClosing(false);
         setNoteDraft(item.note || "");
         setNoteModal({ type: "item", itemId: item.id });
     };
@@ -758,60 +1022,97 @@ const NewOrder = () => {
         : null;
 
     const discardHeldOrder = (heldOrderId) => {
-        setHeldOrders((currentOrders) => currentOrders.filter((order) => order.id !== heldOrderId));
+        const heldOrderIndex = heldOrdersRef.current.findIndex((order) => order.id === heldOrderId);
+        const discardedOrder = heldOrdersRef.current[heldOrderIndex];
+        if (!discardedOrder) return;
+        const wasActive = activeHeldOrderId === heldOrderId;
+        updateHeldOrders((currentOrders) => currentOrders.filter((order) => order.id !== heldOrderId));
         if (activeHeldOrderId === heldOrderId) setActiveHeldOrderId(null);
+        showUndoToast("Held order discarded", () => {
+            updateHeldOrders((currentOrders) => {
+                if (currentOrders.some((order) => order.id === heldOrderId)) return currentOrders;
+                const restoredOrders = [...currentOrders];
+                restoredOrders.splice(Math.min(heldOrderIndex, restoredOrders.length), 0, discardedOrder);
+                return restoredOrders;
+            });
+            if (wasActive) setActiveHeldOrderId(heldOrderId);
+        });
     };
 
-    const removeHeldOrder = (heldOrderId) => {
-        setHeldOrders((currentOrders) => currentOrders.filter((order) => order.id !== heldOrderId));
-        if (activeHeldOrderId === heldOrderId) setActiveHeldOrderId(null);
+    const openHeldOrders = (event) => {
+        const triggerPoint = getInteractionOrigin(event.currentTarget);
+        const panelRect = holdPanelRef.current?.getBoundingClientRect();
+        if (triggerPoint && panelRect) {
+            const panelLeft = holdDrawerOpen ? panelRect.left : panelRect.left - panelRect.width;
+            setHoldDrawerOrigin({
+                x: triggerPoint.x - panelLeft,
+                y: triggerPoint.y - panelRect.top,
+            });
+        }
+        setHoldDrawerOpen(true);
     };
 
     const renderCategoryButton = (category) => (
         <button
             key={category}
             type="button"
-            onClick={() => setSelectedCategory(category)}
-            className={`rounded-[14px] px-4 py-3 text-left text-sm font-medium transition-colors ${selectedCategory === category
-                ? "bg-[#d3d3d3] text-[#1a1a1a]"
-                : "text-[#ababab] hover:bg-[#3a3a3a] hover:text-[#f5f5f5]"}`}
+            onClick={() => {
+                measureNextPaint("category-switch");
+                setSelectedCategory(category);
+            }}
+            className={`min-h-11 rounded-[14px] px-4 py-3 text-left text-sm font-medium transition-[transform,background-color,color] duration-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${selectedCategory === category
+                ? "bg-accent text-ink"
+                : "text-text-3 hover:bg-surface-2 hover:text-text-1"}`}
         >
             {category}
         </button>
     );
 
+    const primaryAction = !canPrint ? "save" : orderType === "Table" ? "kot" : "bill";
+
     return (
-        <main className="h-screen overflow-hidden bg-[#1f1f1f] px-4 py-6 text-[#f5f5f5] sm:px-6">
+        <main className="h-screen overflow-hidden bg-surface-0 px-4 py-6 text-text-1 sm:px-6">
             <div className="mx-auto flex h-full w-full flex-col">
-                <div className="mb-6 flex items-center gap-4">
-                    <Link to={location.state?.from || "/"} className="rounded-full p-3 text-[#d3d3d3] transition-colors hover:bg-[#d3d3d3] hover:text-[#1a1a1a]" aria-label={`Back to ${location.state?.from === "/Tables" ? "tables" : "home"}`}>
+                <div className="mb-6 flex flex-wrap items-center gap-4">
+                    <Link to={location.state?.from || "/"} className="rounded-full p-3 text-text-2 transition-colors hover:bg-accent hover:text-ink" aria-label={`Back to ${location.state?.from === "/Tables" ? "tables" : "home"}`}>
                         <FaArrowLeft />
                     </Link>
                     <div className="flex-1">
-                        <p className="text-sm uppercase tracking-[0.2em] text-[#ababab]">Point of sale</p>
+                        <p className="text-sm uppercase tracking-[0.2em] text-text-3">Point of sale</p>
                         <h1 className="text-3xl font-semibold">New Order</h1>
                     </div>
                     <Link
                         to="/Tables"
                         state={{ from: "/new-order" }}
-                        className="flex items-center gap-2 rounded-[12px] border border-[#444444] bg-[#2a2a2a] px-4 py-3 text-sm font-medium text-[#d3d3d3] transition-colors hover:bg-[#d3d3d3] hover:text-[#1a1a1a]"
+                        className="flex items-center gap-2 rounded-[12px] border border-border bg-surface-1 px-4 py-3 text-sm font-medium text-text-2 transition-colors hover:bg-accent hover:text-ink"
                     >
                         <MdOutlineTableBar className="size-4" />
                         Tables
                     </Link>
                     <button
                         type="button"
-                        onClick={() => setHoldDrawerOpen(true)}
-                        className="flex items-center gap-2 rounded-[12px] border border-[#444444] bg-[#2a2a2a] px-4 py-3 text-sm font-medium text-[#d3d3d3] transition-colors hover:bg-[#d3d3d3] hover:text-[#1a1a1a]"
+                        onClick={openHeldOrders}
+                        className="flex items-center gap-2 rounded-[12px] border border-border bg-surface-1 px-4 py-3 text-sm font-medium text-text-2 transition-colors hover:bg-accent hover:text-ink"
                     >
                         <FaClockRotateLeft className="size-4" />
                         Hold
-                        {heldOrders.length > 0 && <span className="rounded-full bg-[#d3d3d3] px-2 py-0.5 text-xs text-[#1a1a1a]">{heldOrders.length}</span>}
+                        {heldOrders.length > 0 && <span className="rounded-full bg-accent px-2 py-0.5 text-xs text-ink">{heldOrders.length}</span>}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => pasteWaitingForBill ? continuePasteOrders() : void handlePasteOrder()}
+                        disabled={pasteReading || (pasteWaitingForBill ? cart.length > 0 : cart.length > 0 || isEditingExistingOrder)}
+                        title={pasteWaitingForBill
+                            ? cart.length > 0 ? "Finish or clear this bill to review the next order" : "Review the next pasted order"
+                            : cart.length > 0 ? "Finish or clear the current bill before pasting another order" : "Paste a copied WhatsApp order"}
+                        className="flex min-h-11 items-center gap-2 rounded-[12px] border border-border-accent bg-accent px-4 py-3 text-sm font-semibold text-ink transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                        {pasteReading ? "Reading clipboard..." : pasteWaitingForBill ? `Review Order ${pasteOrderIndex + 1} of ${pasteOrders.length}` : "Paste Order"}
                     </button>
                 </div>
 
                 <div className="grid min-h-0 flex-1 gap-6 overflow-hidden lg:grid-cols-[6fr_4fr]">
-                    <section className="grid min-h-0 overflow-hidden rounded-[24px] bg-[#2a2a2a] p-4 shadow-lg lg:grid-cols-[2fr_5fr]">
+                    <section className="pos-panel grid min-h-0 overflow-hidden p-4 lg:grid-cols-[2fr_5fr]">
                     <aside className="grid min-h-0 grid-rows-[auto_auto_minmax(0,1fr)] overflow-hidden">
                         <h2 className="mb-4 text-xl font-semibold">Categories</h2>
                         <div className="grid grid-cols-2 gap-2 pb-2 lg:grid-cols-1">
@@ -829,10 +1130,13 @@ const NewOrder = () => {
                                 <input
                                     type="search"
                                     value={menuSearch}
-                                    onChange={(event) => setMenuSearch(event.target.value)}
+                                    onChange={(event) => {
+                                        measureNextPaint("search-keystroke");
+                                        setMenuSearch(event.target.value);
+                                    }}
                                     placeholder="Search menu"
                                     aria-label="Search menu by name"
-                                    className="min-w-0 rounded-[10px] border border-[#444444] bg-[#1f1f1f] px-2 py-2 text-sm text-[#f5f5f5] outline-none placeholder:text-[#777777] focus:border-[#d3d3d3]"
+                                    className="min-w-0 rounded-[10px] border border-border bg-surface-0 px-2 py-2 text-sm text-text-1 outline-none placeholder:text-subtle focus:border-border-accent"
                                 />
                                 <input
                                     type="search"
@@ -844,7 +1148,7 @@ const NewOrder = () => {
                                     onKeyDown={handleOrderLookup}
                                     placeholder="KOT"
                                     aria-label="Find order by KOT number"
-                                    className="min-w-0 rounded-[10px] border border-[#444444] bg-[#1f1f1f] px-2 py-2 text-sm text-[#f5f5f5] outline-none placeholder:text-[#777777] focus:border-[#d3d3d3]"
+                                    className="min-w-0 rounded-[10px] border border-border bg-surface-0 px-2 py-2 text-sm text-text-1 outline-none placeholder:text-subtle focus:border-border-accent"
                                 />
                                 <input
                                     type="text"
@@ -857,123 +1161,77 @@ const NewOrder = () => {
                                     placeholder="Item code"
                                     inputMode="numeric"
                                     aria-label="Add item by item code"
-                                    className="min-w-0 rounded-[10px] border border-[#444444] bg-[#1f1f1f] px-2 py-2 text-sm text-[#f5f5f5] outline-none placeholder:text-[#777777] focus:border-[#d3d3d3]"
+                                    className="min-w-0 rounded-[10px] border border-border bg-surface-0 px-2 py-2 text-sm text-text-1 outline-none placeholder:text-subtle focus:border-border-accent"
                                 />
                             </div>
-                            {orderLookupError && <p className="mt-1 text-xs text-[#f08080]" role="alert">{orderLookupError}</p>}
-                            {shortcutError && <p className="mt-1 text-xs text-[#f08080]" role="alert">{shortcutError}</p>}
+                            {orderLookupError && <p className="mt-1 text-xs text-danger" role="alert">{orderLookupError}</p>}
+                            {shortcutError && <p className="mt-1 text-xs text-danger" role="alert">{shortcutError}</p>}
                         </div>
                         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                             {filteredItems.length === 0 && selectedCategory === "Frequently Used" && !searchTerm && (
-                                <p className="col-span-full rounded-[12px] bg-[#1f1f1f] p-4 text-sm text-[#ababab]">
+                                <p className="col-span-full rounded-[12px] bg-surface-0 p-4 text-sm text-text-3">
                                     Frequently used items will appear here after completed orders.
                                 </p>
                             )}
                             {filteredItems.map((menuItem) => {
                                 const selectedQuantity = selectedQuantityByProduct.get(String(menuItem.id)) || 0;
-                                return <button
+                                return <MenuItemCard
                                     key={menuItem.id}
-                                    type="button"
-                                    onClick={() => selectMenuItem(menuItem)}
-                                    className="group flex min-h-[132px] min-w-0 flex-col rounded-[8px] bg-[#2a2a2a] p-4 text-left transition-all duration-200 hover:-translate-y-1 hover:bg-[#d3d3d3] hover:text-[#1a1a1a] active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-[#d3d3d3]"
-                                >
-                                    <div className="flex items-center justify-between gap-2">
-                                        <p className="text-xs uppercase tracking-wider text-[#ababab] group-hover:text-[#555555]">{menuItem.category}</p>
-                                        <div className="flex items-center gap-2">
-                                            {selectedQuantity > 0 && <span className="rounded-full bg-[#d3d3d3] px-2 py-0.5 text-xs font-bold text-[#1a1a1a] group-hover:bg-[#1a1a1a] group-hover:text-white" aria-label={`${selectedQuantity} selected`}>
-                                                ×{selectedQuantity}
-                                            </span>}
-                                            <span
-                                                title={menuItem.diet === "veg" ? "Vegetarian" : "Non-vegetarian"}
-                                                aria-label={menuItem.diet === "veg" ? "Vegetarian" : "Non-vegetarian"}
-                                                className={`size-3 rounded-full ${menuItem.diet === "veg"
-                                                    ? "bg-[#38a169]"
-                                                    : "bg-[#e53e3e]"}`}
-                                            />
-                                        </div>
-                                    </div>
-                                    <div className="mt-3 flex items-start gap-3">
-                                        <h3 className="min-w-0 flex-1 break-normal whitespace-normal text-sm font-semibold leading-tight sm:text-base">{menuItem.name}</h3>
-                                    </div>
-                                    <span className="mt-auto self-end whitespace-nowrap font-semibold">{formatCurrency(menuItem.price)}</span>
-                                </button>;
+                                    menuItem={menuItem}
+                                    selectedQuantity={selectedQuantity}
+                                    onSelect={selectMenuItem}
+                                    formatCurrency={formatCurrency}
+                                />;
                             })}
                         </div>
                     </section>
                     </section>
 
                     <div className="flex min-h-0 flex-col gap-4 overflow-hidden">
-                        <section className="min-h-16 rounded-[24px] bg-[#2a2a2a] p-3 shadow-lg">
-                            {!orderType ? (
-                                <div className="grid h-full grid-cols-3 gap-2">
-                                    <button type="button" onClick={() => toggleOrderType("Table")} className="rounded-[14px] px-2 py-3 text-center text-sm font-medium text-[#ababab] transition-colors duration-200 hover:bg-[#3a3a3a] hover:text-[#f5f5f5]">
-                                        Table
+                        <section className="pos-panel p-2">
+                            <div role="group" aria-label="Order type" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                                {["Table", "Parcel", "Takeaway", "Delivery"].map((type) => (
+                                    <button
+                                        key={type}
+                                        type="button"
+                                        aria-pressed={orderType === type}
+                                        onClick={() => {
+                                            if (orderType === type) toggleOrderType(type);
+                                            else changeOrderType(type);
+                                        }}
+                                        className={`min-h-11 rounded-[12px] border px-2 text-center text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${orderType === type
+                                            ? "border-border-accent bg-accent text-ink"
+                                            : "border-border bg-surface-0 text-text-2 hover:bg-surface-2 hover:text-text-1"}`}
+                                    >
+                                        {type}
                                     </button>
-                                    <button type="button" onClick={() => toggleOrderType("Parcel")} className="rounded-[14px] px-2 py-3 text-center text-sm font-medium text-[#ababab] transition-colors duration-200 hover:bg-[#3a3a3a] hover:text-[#f5f5f5]">
-                                        Parcel / Takeaway
-                                    </button>
-                                    <button type="button" onClick={() => toggleOrderType("Delivery")} className="rounded-[14px] px-2 py-3 text-center text-sm font-medium text-[#ababab] transition-colors duration-200 hover:bg-[#3a3a3a] hover:text-[#f5f5f5]">
-                                        Delivery
-                                    </button>
-                                </div>
-                            ) : orderType === "Table" ? (
-                                <div className="flex h-full items-center gap-3 rounded-[14px] bg-[#f5f5f5] px-3 text-[#1a1a1a] transition-all duration-300 ease-out">
-                                    <button type="button" onClick={() => toggleOrderType("Table")} className="rounded-[10px] px-2 py-3 text-sm font-medium transition-colors hover:bg-[#e0e0e0]">
-                                        Table
-                                    </button>
+                                ))}
+                            </div>
+                        </section>
+                        {orderType === "Table" && (
+                            <section className="pos-panel p-4">
+                                <h2 className="text-lg font-semibold">Table details</h2>
+                                <label htmlFor="order-table-number" className="grid gap-2 text-sm font-medium text-text-2">
+                                    Table number
                                     <input
+                                        id="order-table-number"
                                         name="tableNumber"
                                         value={orderDetails.tableNumber || ""}
                                         onChange={handleTableNumberChange}
-                                        placeholder="Table number (R1, L2, F1)"
-                                        className="min-w-0 flex-1 rounded-[10px] border border-[#444444] bg-[#1f1f1f] px-3 py-2 text-sm text-[#f5f5f5] outline-none placeholder:text-[#777777] focus:border-[#1a1a1a]"
+                                        placeholder="For example, R1 or L2"
+                                        className="min-h-11 w-full rounded-[12px] border border-border bg-surface-0 px-3 text-sm text-text-1 outline-none placeholder:text-subtle focus:border-border-accent focus-visible:ring-2 focus-visible:ring-focus"
                                     />
-                                </div>
-                            ) : (
-                                <div
-                                    className="flex h-full items-center justify-between rounded-[14px] bg-[#d3d3d3] px-3 text-[#1a1a1a] transition-all duration-300 ease-out"
-                                    onClick={() => toggleOrderType(orderType === "Takeaway" ? "Parcel" : orderType)}
-                                    role="button"
-                                    tabIndex={0}
-                                    onKeyDown={(event) => {
-                                        if (event.key === "Enter" || event.key === " ") toggleOrderType(orderType === "Takeaway" ? "Parcel" : orderType);
-                                    }}
-                                >
-                                    <button
-                                        type="button"
-                                        onClick={(event) => {
-                                            event.stopPropagation();
-                                            toggleOrderType(orderType === "Takeaway" ? "Parcel" : orderType);
-                                        }}
-                                        className="rounded-[10px] px-2 py-3 text-sm font-medium transition-colors hover:bg-[#bdbdbd]"
-                                    >
-                                        {orderType === "Delivery" ? "Delivery" : "Parcel / Takeaway"}
-                                    </button>
-                                    {(orderType === "Parcel" || orderType === "Takeaway") && (
-                                        <select
-                                            value={orderType}
-                                            onClick={(event) => event.stopPropagation()}
-                                            onChange={(event) => {
-                                                changeOrderType(event.target.value);
-                                            }}
-                                            className="max-w-28 cursor-pointer rounded-[10px] bg-[#bdbdbd] px-2 py-2 text-sm text-[#1a1a1a] outline-none"
-                                            aria-label="Parcel or takeaway"
-                                        >
-                                            <option value="Parcel">Parcel</option>
-                                            <option value="Takeaway">Takeaway</option>
-                                        </select>
-                                    )}
-                                </div>
-                            )}
-                        </section>
+                                </label>
+                            </section>
+                        )}
                         {(orderTypeError || (cart.length > 0 && !orderType)) && (
-                            <p className="rounded-[12px] border border-[#f08080]/40 bg-[#f08080]/10 px-3 py-2 text-sm text-[#f08080]" role="alert">
+                            <p className="rounded-[12px] border border-border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger" role="alert">
                                 {orderTypeError || "Select an order type to enable Save and KOT."}
                             </p>
                         )}
                         {orderType && orderType !== "Table" && (
                             <section
-                                className={`order-details-panel flex-none overflow-hidden rounded-[24px] bg-[#2a2a2a] p-4 shadow-lg transition-[max-height,opacity,transform,background-color] duration-300 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] hover:bg-[#303030] ${detailsOpen ? "max-h-96 translate-y-0 opacity-100" : "max-h-16 translate-y-0 opacity-100"}`}
+                                className={`order-details-panel pos-panel flex-none overflow-hidden p-4 transition-[opacity,transform] duration-200 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] ${detailsOpen ? "max-h-96 translate-y-0 opacity-100" : "max-h-20 translate-y-0 opacity-100"}`}
                                 onClick={(event) => {
                                     if (!event.target.closest?.("input, textarea, select, button")) {
                                         setDetailsOpen((isOpen) => !isOpen);
@@ -993,14 +1251,14 @@ const NewOrder = () => {
                                         aria-expanded={detailsOpen}
                                         aria-label={detailsOpen ? "Collapse order details" : "Expand order details"}
                                         title={detailsOpen ? "Collapse order details" : "Expand order details"}
-                                        className="flex size-8 items-center justify-center rounded-full text-[#ababab] transition-all duration-300 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] hover:bg-[#3a3a3a] hover:text-[#f5f5f5] active:scale-90"
+                                        className="flex min-h-11 min-w-11 items-center justify-center rounded-full text-text-3 hover:bg-surface-2 hover:text-text-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                                     >
                                         {detailsOpen ? <FaChevronUp className="size-3" /> : <FaChevronDown className="size-3" />}
                                     </button>
                                 </div>
-                                <div className={`grid gap-3 transition-[margin,opacity,transform] duration-500 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] ${detailsOpen ? "mt-3 translate-y-0 opacity-100" : "pointer-events-none mt-0 -translate-y-2 opacity-0"}`}>
+                                <div className={`grid gap-3 transition-[opacity,transform] duration-200 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] ${detailsOpen ? "mt-3 translate-y-0 opacity-100" : "pointer-events-none mt-0 -translate-y-2 opacity-0"}`}>
                                     {currentOrderFields.map((field) => (
-                                        <label key={field.name} className="grid gap-1 text-sm font-medium text-[#ababab]">
+                                        <label key={field.name} className="grid gap-1 text-sm font-medium text-text-3">
                                             {field.label}
                                             {field.multiline ? (
                                                 <textarea
@@ -1009,7 +1267,7 @@ const NewOrder = () => {
                                                     onChange={handleDetailChange}
                                                     placeholder={field.placeholder}
                                                     rows="2"
-                                                    className="order-details-field resize-none rounded-[12px] border border-[#444444] bg-[#1f1f1f] px-3 py-2 text-[#f5f5f5] outline-none transition-colors placeholder:text-[#666666] focus:border-[#d3d3d3]"
+                                                    className="order-details-field resize-none rounded-[12px] border border-border bg-surface-0 px-3 py-2 text-text-1 outline-none transition-colors placeholder:text-subtle focus:border-border-accent"
                                                 />
                                             ) : (
                                                     <input
@@ -1020,11 +1278,11 @@ const NewOrder = () => {
                                                     value={orderDetails[field.name] || ""}
                                                         onChange={field.name === "phone" ? handlePhoneChange : handleDetailChange}
                                                     placeholder={field.placeholder}
-                                                    className="order-details-field rounded-[12px] border border-[#444444] bg-[#1f1f1f] px-3 py-2 text-[#f5f5f5] outline-none transition-colors placeholder:text-[#666666]"
+                                                    className="order-details-field rounded-[12px] border border-border bg-surface-0 px-3 py-2 text-text-1 outline-none transition-colors placeholder:text-subtle"
                                                 />
                                             )}
                                             {field.name === "phone" && customerLookupMessage && (
-                                                <span className="text-xs font-normal text-[#ababab]" aria-live="polite">
+                                                <span className="text-xs font-normal text-text-3" aria-live="polite">
                                                     {customerLookupMessage}
                                                 </span>
                                             )}
@@ -1034,18 +1292,18 @@ const NewOrder = () => {
                         </section>
                         )}
 
-                        <aside className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[24px] bg-[#2a2a2a] p-5 shadow-lg">
-                            <div className="flex items-center justify-between border-b border-[#444444] pb-4">
+                        <aside className="pos-panel flex min-h-0 flex-1 flex-col overflow-hidden p-5">
+                            <div className="flex items-center justify-between border-b border-border pb-4">
                                 <div className="flex items-center gap-3">
-                                    <FaShoppingCart className="text-[#d3d3d3]" />
+                                    <FaShoppingCart className="text-text-2" />
                                     <div>
                                         <h2 className="text-xl font-semibold">Current Order</h2>
-                                        {isEditingExistingOrder && <p className="text-xs text-[#ababab]">KOT {existingKotNumber || "-"}</p>}
+                                        {isEditingExistingOrder && <p className="text-xs text-text-3">KOT {existingKotNumber || "-"}</p>}
                                     </div>
                                 </div>
                                 <div className="text-right">
                                     <div className="flex items-center gap-2">
-                                        <button type="button" onClick={openOrderNote} className={`flex size-8 items-center justify-center rounded-[10px] border transition-colors ${orderNote ? "border-[#d3d3d3] bg-[#d3d3d3] text-[#1a1a1a]" : "border-[#444444] text-[#ababab] hover:bg-[#3a3a3a] hover:text-[#f5f5f5]"}`} aria-label="Add order note" title="Add order note">
+                                        <button type="button" onClick={openOrderNote} className={`flex min-h-11 min-w-11 items-center justify-center rounded-[12px] border ${orderNote ? "border-border-accent bg-accent text-ink" : "border-border text-text-3 hover:bg-surface-2 hover:text-text-1"}`} aria-label="Add order note" title="Add order note">
                                             <FaRegStickyNote className="size-4" />
                                         </button>
                                         <button
@@ -1055,86 +1313,49 @@ const NewOrder = () => {
                                             aria-label={`Payment status: ${paymentStatus === "paid" ? "Paid" : "Due"}`}
                                             title={`Payment status: ${paymentStatus === "paid" ? "Paid" : "Due"}`}
                                             onClick={() => setPaymentStatus((currentStatus) => currentStatus === "paid" ? "due" : "paid")}
-                                            className={`flex size-8 items-center justify-center rounded-[10px] text-[9px] font-bold text-white transition-colors ${paymentStatus === "paid" ? "bg-[#38a169] hover:bg-[#2f855a]" : "bg-[#e53e3e] hover:bg-[#c53030]"}`}
+                                            className={`flex size-8 items-center justify-center rounded-[10px] text-[9px] font-bold text-solid-foreground transition-colors ${paymentStatus === "paid" ? "bg-success hover:bg-success" : "bg-danger hover:bg-danger"}`}
                                         >
                                             {paymentStatus === "paid" ? "Paid" : "Due"}
                                         </button>
-                                        <button type="button" onClick={clearOrder} disabled={cart.length === 0} className="flex size-8 items-center justify-center rounded-[10px] border border-[#444444] text-[#ababab] transition-colors hover:border-[#f08080] hover:bg-[#f08080] hover:text-[#1a1a1a] disabled:cursor-not-allowed disabled:opacity-40" aria-label="Clear current order" title="Clear current order">
+                                        <button type="button" onClick={clearOrder} disabled={cart.length === 0} className="flex min-h-11 min-w-11 items-center justify-center rounded-[12px] border border-border text-text-3 hover:border-border-danger hover:bg-danger hover:text-solid-foreground disabled:cursor-not-allowed disabled:opacity-40" aria-label="Clear current order" title="Clear current order">
                                             <FaTrashCan className="size-4" />
                                         </button>
                                     </div>
                                 </div>
                             </div>
 
-                            {isEditingExistingOrder && orderType === "Table" && kotPrintHistory.length > 0 && (
-                                <details open className="mt-3 rounded-[12px] border border-[#444444] bg-[#1f1f1f] px-3 py-2">
-                                    <summary className="cursor-pointer text-xs font-semibold text-[#d3d3d3]">
-                                        KOT print history ({kotPrintHistory.length})
-                                    </summary>
-                                    <div className="mt-2 max-h-24 space-y-2 overflow-y-auto text-xs text-[#ababab]">
-                                        {[...kotPrintHistory].reverse().map((entry, index) => {
-                                            const printedAt = new Date(entry.printedAt);
-                                            const printedTime = Number.isNaN(printedAt.getTime()) ? "Time unavailable" : printedAt.toLocaleString();
-                                            const itemSummary = (entry.items || []).map((item) => `${item.quantity} × ${item.name}`).join(", ");
-                                            return (
-                                                <div key={`${entry.printedAt}-${index}`} className="flex justify-between gap-3">
-                                                    <time dateTime={entry.printedAt} className="shrink-0">{printedTime}</time>
-                                                    <span className="truncate text-right" title={itemSummary}>{itemSummary || "KOT printed"}</span>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                </details>
+                            {pasteWaitingForBill && (
+                                <div className="flex flex-wrap items-center justify-between gap-2 py-3" role="status">
+                                    <span className="text-sm text-text-3">Order {pasteOrderIndex} added. Finish its bill before Order {pasteOrderIndex + 1} of {pasteOrders.length}.</span>
+                                    <button type="button" onClick={cancelPasteOrders} className="min-h-11 rounded-[8px] px-2 text-sm text-danger-text underline">
+                                        Cancel remaining
+                                    </button>
+                                </div>
                             )}
 
-                            <div ref={orderListRef} className="scrollbar-hide min-h-0 flex-1 overflow-y-auto py-4">
-                                {cart.length === 0 ? (
-                                    <div className="flex h-full min-h-48 flex-col items-center justify-center text-center text-[#ababab]">
-                                        <FaShoppingCart className="mb-3 size-8" />
-                                        <p>Your order is empty</p>
-                                        <p className="mt-1 text-sm">Select an item from the menu to add it.</p>
-                                    </div>
-                                ) : (
-                                    <div className="space-y-4">
-                                        {cart.map((item) => (
-                                            <div key={item.id} className="flex items-center justify-between gap-3">
-                                                <div className="min-w-0">
-                                                    <div className="flex min-w-0 items-center gap-2">
-                                                        <p className="truncate font-medium">{item.name}</p>
-                                                        <span className="shrink-0 rounded-full bg-[#3a3a3a] px-2 py-0.5 text-xs font-semibold text-[#d3d3d3]" aria-label={`${item.quantity} selected`}>
-                                                            ×{item.quantity}
-                                                        </span>
-                                                    </div>
-                                                    <p className="text-sm text-[#ababab]">{formatCurrency(item.price)} each</p>
-                                                    {item.note && <p className="truncate text-xs italic text-[#ababab]">Note: {item.note}</p>}
-                                                </div>
-                                                <div className="flex items-center gap-2">
-                                                    <button type="button" onClick={() => openItemNote(item)} className={`rounded-full p-2 transition-colors ${item.note ? "bg-[#d3d3d3] text-[#1a1a1a]" : "bg-[#3a3a3a] text-[#ababab] hover:bg-[#d3d3d3] hover:text-[#1a1a1a]"}`} aria-label={`Add note for ${item.name}`} title="Add item note">
-                                                        <FaRegStickyNote className="size-3" />
-                                                    </button>
-                                                    <button type="button" onClick={() => updateQuantity(item.id, -1)} className="rounded-full bg-[#3a3a3a] p-2 transition-colors hover:bg-[#d3d3d3] hover:text-[#1a1a1a]" aria-label={`Remove one ${item.name}`}>
-                                                        <FaMinus className="size-3" />
-                                                    </button>
-                                                    <input
-                                                        type="number"
-                                                        min="1"
-                                                        step="1"
-                                                        value={item.quantity}
-                                                        onChange={(event) => setItemQuantity(item.id, event.target.value)}
-                                                        aria-label={`Quantity of ${item.name}`}
-                                                        className="quantity-input w-10 rounded-[8px] border border-[#444444] bg-[#1f1f1f] px-1 py-1 text-center text-sm text-[#f5f5f5] outline-none focus:border-[#d3d3d3]"
-                                                    />
-                                                    <button type="button" onClick={() => addToCart(menuItems.find((menuItem) => menuItem.id === (item.productId || item.id)) || item, item.variationName ? { name: item.variationName, price: item.price } : null)} className="rounded-full bg-[#3a3a3a] p-2 transition-colors hover:bg-[#d3d3d3] hover:text-[#1a1a1a]" aria-label={`Add one ${item.name}`}>
-                                                        <FaPlus className="size-3" />
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
+                            <CurrentOrderItems
+                                cart={cart}
+                                isEditingExistingOrder={isEditingExistingOrder}
+                                orderType={orderType}
+                                kotPrintHistory={kotPrintHistory}
+                                orderListRef={orderListRef}
+                                formatCurrency={formatCurrency}
+                                onOpenItemNote={openItemNote}
+                                onRemoveOne={removeOneItem}
+                                onSetItemQuantity={setItemQuantity}
+                                onAddItem={(item) => {
+                                    if (item.pasteImported) {
+                                        updateQuantity(item.id, 1);
+                                        return;
+                                    }
+                                    addToCart(
+                                        menuItems.find((menuItem) => menuItem.id === (item.productId || item.id)) || item,
+                                        item.variationName ? { name: item.variationName, price: item.price } : null,
+                                    );
+                                }}
+                            />
 
-                            <div className="border-t border-[#444444] pt-2">
+                            <div className="border-t border-border pt-2">
                                 {(orderType === "Parcel" || orderType === "Takeaway" || orderType === "Delivery") && (
                                 <>
                                 <button
@@ -1143,7 +1364,7 @@ const NewOrder = () => {
                                     aria-expanded={summaryOpen}
                                     aria-label={summaryOpen ? "Collapse price details" : "Expand price details"}
                                     title={summaryOpen ? "Collapse price details" : "Expand price details"}
-                                    className="flex w-full items-center justify-between rounded-[10px] px-2 py-2 text-sm text-[#ababab] transition-colors hover:bg-[#3a3a3a] hover:text-[#f5f5f5]"
+                                    className="flex w-full items-center justify-between rounded-[10px] px-2 py-2 text-sm text-text-3 transition-colors hover:bg-surface-2 hover:text-text-1"
                                 >
                                     <span className="flex items-center gap-3">
                                         Price details
@@ -1152,14 +1373,14 @@ const NewOrder = () => {
                                     <span>{formatCurrency(total)}</span>
                                 </button>
                                 <div className={`grid overflow-hidden transition-[max-height,opacity,margin] duration-500 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] ${summaryOpen ? "mt-2 max-h-64 opacity-100" : "mt-0 max-h-0 opacity-0"}`}>
-                                    <div className="flex items-center justify-between px-2 text-sm text-[#ababab]">
+                                    <div className="flex items-center justify-between px-2 text-sm text-text-3">
                                         <span>Items subtotal</span>
                                         <span>{formatCurrency(subtotal)}</span>
                                     </div>
                                     {(orderType === "Parcel" || orderType === "Takeaway" || orderType === "Delivery") && (
-                                        <label className="mt-2 flex items-center justify-between gap-3 px-2 text-sm text-[#ababab]">
+                                        <label className="mt-2 flex items-center justify-between gap-3 px-2 text-sm text-text-3">
                                             <span>{orderType === "Delivery" ? "Delivery charges" : "Parcel charges"}</span>
-                                            <span className="flex items-center rounded-[10px] border border-[#444444] bg-[#1f1f1f] px-2 text-[#f5f5f5]">
+                                            <span className="flex items-center rounded-[10px] border border-border bg-surface-0 px-2 text-text-1">
                                                 <span>₹</span>
                                                 <input
                                                     type="text"
@@ -1175,38 +1396,38 @@ const NewOrder = () => {
                                         </label>
                                     )}
                                     {orderType === "Delivery" && (
-                                        <div className="mt-3 border-t border-[#444] pt-3">
-                                            <p className="px-2 text-xs font-semibold text-[#d3d3d3]">Already paid before delivery</p>
+                                        <div className="mt-3 border-t border-border pt-3">
+                                            <p className="px-2 text-xs font-semibold text-text-2">Already paid before delivery</p>
                                             <div className="mt-2 grid grid-cols-2 gap-2">
-                                                <label className="grid gap-1 px-2 text-xs text-[#ababab]">Cash paid
+                                                <label className="grid gap-1 px-2 text-xs text-text-3">Cash paid
                                                     <input type="number" min="0" step="0.01" value={prepaidCash} onChange={(event) => setPrepaidCash(event.target.value)} placeholder="0.00" className="field text-right" />
                                                 </label>
-                                                <label className="grid gap-1 px-2 text-xs text-[#ababab]">Online paid
+                                                <label className="grid gap-1 px-2 text-xs text-text-3">Online paid
                                                     <input type="number" min="0" step="0.01" value={prepaidOnline} onChange={(event) => setPrepaidOnline(event.target.value)} placeholder="0.00" className="field text-right" />
                                                 </label>
                                             </div>
-                                            <p className="mt-2 px-2 text-xs text-[#ababab]">Rider will collect {formatCurrency(Math.max(0, total - (toPaise(prepaidCash) + toPaise(prepaidOnline)) / 100))}</p>
-                                            {paymentError && <p role="alert" className="mt-2 px-2 text-xs text-[#f08080]">{paymentError}</p>}
+                                            <p className="mt-2 px-2 text-xs text-text-3">Rider will collect {formatCurrency(Math.max(0, total - (toPaise(prepaidCash) + toPaise(prepaidOnline)) / 100))}</p>
+                                            {paymentError && <p role="alert" className="mt-2 px-2 text-xs text-danger">{paymentError}</p>}
                                         </div>
                                     )}
                                 </div>
                                 </>
                                 )}
-                                <div className="mb-2 mt-2 flex items-center justify-between text-base font-semibold">
+                                <div className="mb-2 mt-2 flex items-center justify-between border-t border-border pt-3 text-lg font-bold">
                                     <span>Total</span>
                                     <span>{formatCurrency(total)}</span>
                                 </div>
                                 {orderType === "Delivery" && (
-                                    <div className="mb-2 flex items-center justify-between gap-3 rounded-[10px] bg-[#1f1f1f] px-3 py-2">
-                                        <span className="text-sm font-medium text-[#ababab]">Save &amp; Print to</span>
-                                        <div role="group" aria-label="Delivery print destination" className="grid grid-cols-2 rounded-[8px] bg-[#2a2a2a] p-1">
+                                    <div className="mb-2 flex items-center justify-between gap-3 rounded-[10px] bg-surface-0 px-3 py-2">
+                                        <span className="text-sm font-medium text-text-3">Save &amp; Print to</span>
+                                        <div role="group" aria-label="Delivery print destination" className="grid grid-cols-2 rounded-[8px] bg-surface-1 p-1">
                                             {["kitchen", "cashier"].map((destination) => (
                                                 <button
                                                     key={destination}
                                                     type="button"
                                                     aria-pressed={deliveryPrintDestination === destination}
                                                     onClick={() => setDeliveryPrintDestination(destination)}
-                                                    className={`rounded-[6px] px-3 py-1 text-xs font-semibold capitalize transition-colors ${deliveryPrintDestination === destination ? "bg-[#d3d3d3] text-[#1a1a1a]" : "text-[#ababab] hover:text-[#f5f5f5]"}`}
+                                                    className={`rounded-[6px] px-3 py-1 text-xs font-semibold capitalize transition-colors ${deliveryPrintDestination === destination ? "bg-accent text-ink" : "text-text-3 hover:text-text-1"}`}
                                                 >
                                                     {destination}
                                                 </button>
@@ -1214,21 +1435,21 @@ const NewOrder = () => {
                                         </div>
                                     </div>
                                 )}
-                                <div className="grid grid-cols-6 gap-1">
-                                    <button type="button" onClick={() => void completeOrder("saved")} disabled={actionInProgress || !orderType || (cart.length === 0 && !isEditingExistingOrder)} className="col-span-2 rounded-[10px] bg-[#d3d3d3] px-1 py-1 text-xs font-semibold text-[#1a1a1a] transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-40">Save</button>
-                                    <button type="button" onClick={() => void completeOrder("saved", orderType === "Delivery" ? deliveryPrintDestination : "cashier", "cashier")} disabled={actionInProgress || !canPrint || (cart.length === 0 && !isEditingExistingOrder)} className="col-span-2 rounded-[10px] bg-[#d3d3d3] px-1 py-1 text-xs font-semibold text-[#1a1a1a] transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-40">Save &amp; Print Bill</button>
-                                    <button type="button" onClick={() => void completeOrder("kot")} disabled={actionInProgress || !orderType || (cart.length === 0 && !isEditingExistingOrder)} className="col-span-2 rounded-[10px] bg-[#3a3a3a] px-1 py-1 text-xs font-semibold text-[#f5f5f5] transition-colors hover:bg-[#d3d3d3] hover:text-[#1a1a1a] disabled:cursor-not-allowed disabled:opacity-40">KOT</button>
-                                    <button type="button" onClick={() => void completeOrder("kot", "kitchen")} disabled={actionInProgress || !canPrint || (cart.length === 0 && !isEditingExistingOrder)} className="col-span-3 rounded-[10px] bg-[#3a3a3a] px-1 py-1 text-xs font-semibold text-[#f5f5f5] transition-colors hover:bg-[#d3d3d3] hover:text-[#1a1a1a] disabled:cursor-not-allowed disabled:opacity-40">KOT &amp; Print Kitchen Ticket</button>
-                                    <button type="button" onClick={holdCurrentOrder} disabled={actionInProgress || cart.length === 0} className="col-span-3 flex items-center justify-center gap-1 rounded-[10px] border border-[#555555] px-1 py-1 text-xs font-semibold text-[#d3d3d3] transition-colors hover:bg-[#3a3a3a] disabled:cursor-not-allowed disabled:opacity-40">
+                                <div className="grid grid-cols-6 gap-2">
+                                    <button type="button" onClick={() => void completeOrder("saved")} disabled={actionInProgress || !orderType || (cart.length === 0 && !isEditingExistingOrder)} className={`col-span-2 min-h-11 rounded-[10px] px-2 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${primaryAction === "save" ? "bg-accent text-ink hover:bg-accent-hover" : "bg-surface-2 text-text-1 hover:bg-surface-3"}`}>Save</button>
+                                    <button type="button" onClick={() => void completeOrder("saved", orderType === "Delivery" ? deliveryPrintDestination : "cashier", "cashier")} disabled={actionInProgress || !canPrint || (cart.length === 0 && !isEditingExistingOrder)} className={`col-span-2 min-h-11 rounded-[10px] px-2 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${primaryAction === "bill" ? "bg-accent text-ink hover:bg-accent-hover" : "bg-surface-2 text-text-1 hover:bg-surface-3"}`}>Save &amp; Print Bill</button>
+                                    <button type="button" onClick={() => void completeOrder("kot")} disabled={actionInProgress || !orderType || (cart.length === 0 && !isEditingExistingOrder)} className="col-span-2 min-h-11 rounded-[10px] bg-surface-2 px-2 py-2 text-xs font-semibold text-text-1 transition-colors hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-40">KOT</button>
+                                    <button type="button" onClick={() => void completeOrder("kot", "kitchen")} disabled={actionInProgress || !canPrint || (cart.length === 0 && !isEditingExistingOrder)} className={`col-span-3 min-h-11 rounded-[10px] px-2 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${primaryAction === "kot" ? "bg-accent text-ink hover:bg-accent-hover" : "bg-surface-2 text-text-1 hover:bg-surface-3"}`}>KOT &amp; Print Kitchen Ticket</button>
+                                    <button type="button" onClick={holdCurrentOrder} disabled={actionInProgress || cart.length === 0} className="col-span-3 flex min-h-11 items-center justify-center gap-1 rounded-[10px] border border-border-strong px-2 py-2 text-xs font-semibold text-text-2 transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40">
                                         <FaClockRotateLeft className="size-3" />
                                         Hold order
                                     </button>
                                 </div>
                                 {(actionMessage || printError) && (
-                                    <div className={`mt-2 rounded-[10px] px-3 py-2 text-sm ${printError ? "border border-[#b85c5c] bg-[#3a2626] text-[#ffd6d6]" : "bg-[#263a2c] text-[#cdebd5]"}`} role={printError ? "alert" : "status"}>
+                                    <div className={`mt-2 rounded-[10px] px-3 py-2 text-sm ${printError || actionMessage ? "border border-border-danger bg-danger-soft text-danger-text" : "bg-success-soft text-success-text"}`} role={printError || actionMessage ? "alert" : "status"}>
                                         <p>{printError || actionMessage}</p>
                                         {printError && retryAction && (
-                                            <button type="button" onClick={() => void retryAction()} disabled={actionInProgress} className="mt-2 rounded-[8px] bg-[#d3d3d3] px-3 py-1.5 text-xs font-semibold text-[#1a1a1a] disabled:opacity-50">Retry</button>
+                                            <button type="button" onClick={() => void retryAction()} disabled={actionInProgress} className="mt-2 rounded-[8px] bg-accent px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-50">Retry</button>
                                         )}
                                     </div>
                                 )}
@@ -1238,34 +1459,40 @@ const NewOrder = () => {
                 </div>
             </div>
 
-            <div className={`hold-panel fixed inset-y-0 right-0 z-50 w-full max-w-sm bg-[#242424] p-5 shadow-2xl transition-transform duration-300 ease-out ${holdDrawerOpen ? "translate-x-0" : "translate-x-full"}`}>
-                <div className="flex items-center justify-between border-b border-[#444444] pb-4">
+            <div
+                ref={holdPanelRef}
+                aria-hidden={!holdDrawerOpen}
+                inert={!holdDrawerOpen}
+                style={holdDrawerOrigin ? { transformOrigin: `${holdDrawerOrigin.x}px ${holdDrawerOrigin.y}px` } : undefined}
+                className={`hold-panel fixed inset-y-0 right-0 z-50 w-full max-w-sm border-l border-border bg-surface-1 p-5 transition-[transform,opacity] duration-200 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] ${holdDrawerOpen ? "translate-x-0 scale-100 opacity-100" : "pointer-events-none translate-x-full scale-[0.96] opacity-0"}`}
+            >
+                <div className="flex items-center justify-between border-b border-border pb-4">
                     <div>
-                        <p className="text-sm uppercase tracking-[0.2em] text-[#ababab]">Saved for later</p>
+                        <p className="text-sm uppercase tracking-[0.2em] text-text-3">Saved for later</p>
                         <h2 className="text-2xl font-semibold">Held Orders</h2>
                     </div>
-                    <button type="button" onClick={() => setHoldDrawerOpen(false)} className="hold-panel-close rounded-full p-2 text-2xl text-[#ababab] transition-colors hover:bg-[#3a3a3a] hover:text-[#f5f5f5]" aria-label="Close held orders">&times;</button>
+                    <button type="button" onClick={() => setHoldDrawerOpen(false)} className="hold-panel-close min-h-11 min-w-11 rounded-full p-2 text-2xl text-text-3 transition-colors hover:bg-surface-2 hover:text-text-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus" aria-label="Close held orders">&times;</button>
                 </div>
                 <div className="scrollbar-hide h-[calc(100%-5rem)] overflow-y-auto py-4">
                     {heldOrders.length === 0 ? (
-                        <p className="hold-panel-empty py-10 text-center text-[#ababab]">No held orders</p>
+                        <p className="hold-panel-empty py-10 text-center text-text-3">No held orders</p>
                     ) : (
                         <div className="space-y-3">
                             {heldOrders.map((heldOrder) => (
-                                <div key={heldOrder.id} className="hold-panel-card rounded-[16px] bg-[#2f2f2f] p-4">
-                                    <button type="button" onClick={() => restoreHeldOrder(heldOrder)} className="w-full text-left transition-colors hover:text-[#d3d3d3]">
+                                <div key={heldOrder.id} className="hold-panel-card rounded-[16px] bg-surface-raised p-4">
+                                    <button type="button" onClick={() => restoreHeldOrder(heldOrder)} className="min-h-11 w-full text-left transition-colors hover:text-text-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
                                         <div className="flex items-center justify-between">
                                             <span className="font-semibold">{heldOrder.label}</span>
                                             <span className="text-sm">{formatCurrency(heldOrder.total)}</span>
                                         </div>
                                         <p className="mt-1 text-sm opacity-70">{heldOrder.cart.reduce((count, item) => count + item.quantity, 0)} items</p>
-                                        <p className="mt-1 truncate text-sm text-[#ababab]">
+                                        <p className="mt-1 truncate text-sm text-text-3">
                                             {heldOrder.orderType === "Table" && `Table: ${heldOrder.orderDetails.tableNumber || "Not entered"}`}
                                             {(heldOrder.orderType === "Parcel" || heldOrder.orderType === "Takeaway") && `Name: ${heldOrder.orderDetails.customerName || "Not entered"}`}
                                             {heldOrder.orderType === "Delivery" && `Address: ${heldOrder.orderDetails.address || "Not entered"}`}
                                         </p>
                                     </button>
-                                    <button type="button" onClick={() => discardHeldOrder(heldOrder.id)} className="hold-panel-discard mt-3 rounded-[10px] border border-[#555555] px-3 py-1 text-xs font-medium text-[#ababab] transition-colors hover:border-[#f08080] hover:bg-[#f08080] hover:text-[#1a1a1a]">
+                                    <button type="button" onClick={() => discardHeldOrder(heldOrder.id)} className="hold-panel-discard mt-3 min-h-11 rounded-[10px] border border-border-strong px-3 py-1 text-xs font-medium text-text-3 transition-colors hover:border-border-danger hover:bg-danger hover:text-solid-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
                                         Discard
                                     </button>
                                 </div>
@@ -1274,17 +1501,17 @@ const NewOrder = () => {
                     )}
                 </div>
             </div>
-            {holdDrawerOpen && <button type="button" onClick={() => setHoldDrawerOpen(false)} className="fixed inset-0 z-40 bg-black/40" aria-label="Close held orders overlay" />}
-            {tableCollision && <div className="hold-modal fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4"><section role="dialog" aria-modal="true" aria-labelledby="table-collision-title" className="w-full max-w-md rounded-[20px] bg-[#2a2a2a] p-5 shadow-2xl"><p className="text-sm uppercase tracking-[0.16em] text-[#f6c453]">Table already occupied</p><h2 id="table-collision-title" className="mt-2 text-xl font-semibold">Table {tableCollision.orderDetails?.tableNumber} has a running order</h2><p className="mt-3 text-sm text-[#ababab]">{cart.length === 0 ? "Add items before holding this order." : "This new order will be put on hold, and the existing table order will be opened for settlement."}</p><div className="mt-5 flex flex-col-reverse justify-end gap-2 sm:flex-row"><button type="button" onClick={() => navigate("/Tables", { replace: true })} className="rounded-[10px] px-4 py-2 text-sm text-[#ababab] hover:bg-[#3a3a3a]">No, return to Tables</button><button type="button" onClick={holdCollisionOrder} disabled={cart.length === 0} className="rounded-[10px] bg-[#d3d3d3] px-4 py-2 text-sm font-semibold text-[#1a1a1a] disabled:cursor-not-allowed disabled:opacity-50">Hold order &amp; settle</button></div></section></div>}
+            <button type="button" onClick={() => setHoldDrawerOpen(false)} className={`fixed inset-0 z-40 bg-black/40 transition-opacity duration-200 ${holdDrawerOpen ? "opacity-100" : "pointer-events-none opacity-0"}`} aria-label="Close held orders overlay" aria-hidden={!holdDrawerOpen} tabIndex={holdDrawerOpen ? 0 : -1} />
+            {tableCollision && <div className="hold-modal fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4"><section role="dialog" aria-modal="true" aria-labelledby="table-collision-title" className="w-full max-w-md rounded-[20px] border border-border bg-surface-1 p-5"><p className="text-sm uppercase tracking-[0.16em] text-warning">Table already occupied</p><h2 id="table-collision-title" className="mt-2 text-xl font-semibold">Table {tableCollision.orderDetails?.tableNumber} has a running order</h2><p className="mt-3 text-sm text-text-3">{cart.length === 0 ? "Add items before holding this order." : "This new order will be put on hold, and the existing table order will be opened for settlement."}</p><div className="mt-5 flex flex-col-reverse justify-end gap-2 sm:flex-row"><button type="button" onClick={() => navigate("/Tables", { replace: true })} className="rounded-[10px] px-4 py-2 text-sm text-text-3 hover:bg-surface-2">No, return to Tables</button><button type="button" onClick={holdCollisionOrder} disabled={cart.length === 0} className="rounded-[10px] bg-accent px-4 py-2 text-sm font-semibold text-ink disabled:cursor-not-allowed disabled:opacity-50">Hold order &amp; settle</button></div></section></div>}
             {noteModal && (
-                <div className="note-modal fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
-                    <div className="w-full max-w-md rounded-[20px] bg-[#2a2a2a] p-5 shadow-2xl">
+                <div className={`interaction-modal-scrim note-modal ${noteModalClosing ? "is-closing" : "is-open"}`} onAnimationEnd={finishNoteModalClose}>
+                    <div ref={notePanelRef} className={`interaction-modal-panel w-full max-w-md rounded-[20px] border border-border bg-surface-1 p-5 ${noteModalClosing ? "is-closing" : "is-open"}`}>
                         <div className="mb-4 flex items-center justify-between">
                             <div>
-                                <p className="text-sm uppercase tracking-[0.16em] text-[#ababab]">{noteModal.type === "order" ? "Order note" : "Item note"}</p>
+                                <p className="text-sm uppercase tracking-[0.16em] text-text-3">{noteModal.type === "order" ? "Order note" : "Item note"}</p>
                                 <h2 className="text-xl font-semibold">{noteModal.type === "order" ? "Note for the chef" : noteItem?.name}</h2>
                             </div>
-                            <button type="button" onClick={() => setNoteModal(null)} className="rounded-full p-2 text-xl text-[#ababab] transition-colors hover:bg-[#3a3a3a] hover:text-[#f5f5f5]" aria-label="Close note">&times;</button>
+                            <button type="button" onClick={closeNoteModal} className="min-h-11 min-w-11 rounded-full p-2 text-xl text-text-3 transition-colors hover:bg-surface-2 hover:text-text-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus" aria-label="Close note">&times;</button>
                         </div>
                         <textarea
                             autoFocus
@@ -1292,28 +1519,28 @@ const NewOrder = () => {
                             onChange={(event) => setNoteDraft(event.target.value)}
                             placeholder={noteModal.type === "order" ? "Add instructions for the chef..." : "Add a note for this item..."}
                             rows="4"
-                            className="w-full resize-none rounded-[12px] border border-[#444444] bg-[#1f1f1f] p-3 text-[#f5f5f5] outline-none placeholder:text-[#666666] focus:border-[#d3d3d3]"
+                            className="w-full resize-none rounded-[12px] border border-border bg-surface-0 p-3 text-text-1 outline-none placeholder:text-subtle focus:border-border-accent"
                         />
                         <div className="mt-4 flex justify-end gap-2">
-                            <button type="button" onClick={() => setNoteModal(null)} className="rounded-[12px] px-4 py-2 text-sm font-medium text-[#ababab] transition-colors hover:bg-[#3a3a3a] hover:text-[#f5f5f5]">Cancel</button>
-                            <button type="button" onClick={saveNote} className="rounded-[12px] bg-[#d3d3d3] px-4 py-2 text-sm font-semibold text-[#1a1a1a] transition-colors hover:bg-white">Save note</button>
+                            <button type="button" onClick={closeNoteModal} className="min-h-11 rounded-[12px] px-4 py-2 text-sm font-medium text-text-3 transition-colors hover:bg-surface-2 hover:text-text-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">Cancel</button>
+                            <button type="button" onClick={saveNote} className="min-h-11 rounded-[12px] bg-accent px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">Save note</button>
                         </div>
                     </div>
                 </div>
             )}
             {variationItem && (
-                <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
-                    <div className="variation-modal w-full max-w-md rounded-[20px] bg-[#2a2a2a] p-5 shadow-2xl">
+                <div className={`interaction-modal-scrim ${variationClosing ? "is-closing" : "is-open"}`} onAnimationEnd={finishVariationClose}>
+                    <div ref={variationPanelRef} className={`interaction-modal-panel variation-modal w-full max-w-md rounded-[20px] border border-border bg-surface-1 p-5 ${variationClosing ? "is-closing" : "is-open"}`}>
                         <div className="mb-5 flex items-center justify-between">
                             <div>
-                                <p className="text-sm uppercase tracking-[0.16em] text-[#ababab]">Choose variation</p>
+                                <p className="text-sm uppercase tracking-[0.16em] text-text-3">Choose variation</p>
                                 <h2 className="text-xl font-semibold">{variationItem.name}</h2>
                             </div>
-                            <button type="button" onClick={() => setVariationItem(null)} className="variation-close rounded-full p-2 text-xl text-[#ababab] hover:bg-[#3a3a3a]" aria-label="Close variations">&times;</button>
+                            <button type="button" onClick={closeVariationModal} className="variation-close min-h-11 min-w-11 rounded-full p-2 text-xl text-text-3 hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus" aria-label="Close variations">&times;</button>
                         </div>
                         <div className="grid gap-2">
                             {variationItem.variations.map((variation) => (
-                                <button key={variation.name} type="button" onClick={() => { addToCart(variationItem, variation); setVariationItem(null); }} className="variation-option flex items-center justify-between rounded-[12px] bg-[#3a3a3a] px-4 py-3 text-left transition-colors hover:bg-[#d3d3d3] hover:text-[#1a1a1a]">
+                                <button key={variation.name} type="button" onClick={() => { addToCart(variationItem, variation); closeVariationModal(); }} className="variation-option min-h-11 flex items-center justify-between rounded-[12px] bg-surface-2 px-4 py-3 text-left transition-colors hover:bg-accent hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
                                     <span className="font-medium">{variation.name}</span>
                                     <span>{formatCurrency(variation.price)}</span>
                                 </button>
@@ -1321,6 +1548,18 @@ const NewOrder = () => {
                         </div>
                     </div>
                 </div>
+            )}
+            {pastePreviewOpen && pasteOrders[pasteOrderIndex] && (
+                <PasteOrderPreview
+                    order={pasteOrders[pasteOrderIndex]}
+                    orderNumber={pasteOrderIndex + 1}
+                    orderCount={pasteOrders.length}
+                    menuOptions={pasteMenuOptions}
+                    formatCurrency={formatCurrency}
+                    onChange={(updatedOrder) => setPasteOrders((orders) => orders.map((order, index) => index === pasteOrderIndex ? updatedOrder : order))}
+                    onAddToBill={addPastedOrderToBill}
+                    onCancel={cancelPasteOrders}
+                />
             )}
         </main>
     );

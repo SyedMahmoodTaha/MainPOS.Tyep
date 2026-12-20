@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { FaArrowLeft, FaCopy } from "react-icons/fa6";
 import { Link, useLocation } from "react-router-dom";
+import { requestConfirmation } from "../utils/interactions";
 
 const Version = () => {
     const location = useLocation();
@@ -61,7 +62,13 @@ const Version = () => {
     };
 
     const installUpdate = async () => {
-        if (!window.confirm("Restart Tyep and install the update now? Do this only after all orders and sales are saved. Update the host and client together.")) return;
+        const confirmed = await requestConfirmation({
+            title: "Install the update now?",
+            message: "Restart Tyep only after all orders and sales are saved. Update the host and client together.",
+            confirmLabel: "Restart and install",
+            tone: "neutral",
+        });
+        if (!confirmed) return;
         setUpdateBusy(true);
         try {
             await window.tyepDesktop.installUpdate();
@@ -108,49 +115,49 @@ const Version = () => {
     };
 
     return (
-        <main className="min-h-screen bg-[#1f1f1f] px-4 py-6 text-[#f5f5f5] sm:px-6">
+        <main className="min-h-screen bg-surface-0 px-4 py-6 text-text-1 sm:px-6">
             <div className="mx-auto max-w-3xl">
                 <div className="mb-8 flex items-center gap-4">
-                    <Link to={backPath} className="rounded-full p-3 text-[#d3d3d3] transition-colors hover:bg-[#d3d3d3] hover:text-[#1a1a1a]" aria-label="Back to More Settings">
+                    <Link to={backPath} className="rounded-full p-3 text-text-2 transition-colors hover:bg-accent hover:text-ink" aria-label="Back to More Settings">
                         <FaArrowLeft />
                     </Link>
                     <div>
-                        <p className="text-sm uppercase tracking-[0.2em] text-[#ababab]">Tyep POS</p>
+                        <p className="text-sm uppercase tracking-[0.2em] text-text-3">Tyep POS</p>
                         <h1 className="text-3xl font-semibold">Version</h1>
                     </div>
                 </div>
 
-                <section className="rounded-[20px] bg-[#2a2a2a] p-5">
-                    <p className="text-sm text-[#ababab]">{appInfo?.appName || "Tyep"}</p>
+                <section className="rounded-[20px] bg-surface-1 p-5">
+                    <p className="text-sm text-text-3">{appInfo?.appName || "Tyep"}</p>
                     <p className="mt-1 text-2xl font-semibold">v{appInfo?.appVersion || "-"}</p>
-                    <p className="mt-4 rounded-[10px] bg-[#1f1f1f] px-3 py-3 text-sm" role="status">{updateStatusText()}</p>
-                    <p className="mt-2 text-xs text-[#ababab]">Last checked: {lastCheckedAt ? new Date(lastCheckedAt).toLocaleString() : "Never"}</p>
+                    <p className="mt-4 rounded-[10px] bg-surface-0 px-3 py-3 text-sm" role="status">{updateStatusText()}</p>
+                    <p className="mt-2 text-xs text-text-3">Last checked: {lastCheckedAt ? new Date(lastCheckedAt).toLocaleString() : "Never"}</p>
 
-                    <button type="button" onClick={() => void checkForUpdates()} disabled={updateBusy || (appInfo && appInfo.packaged === false)} className="mt-4 rounded-[10px] bg-[#d3d3d3] px-4 py-2 text-sm font-semibold text-[#1a1a1a] disabled:cursor-not-allowed disabled:opacity-50">
+                    <button type="button" onClick={() => void checkForUpdates()} disabled={updateBusy || (appInfo && appInfo.packaged === false)} className="mt-4 rounded-[10px] bg-accent px-4 py-2 text-sm font-semibold text-ink disabled:cursor-not-allowed disabled:opacity-50">
                         Check for updates
                     </button>
 
                     {updateState.status === "available" && (
-                        <div className="mt-4 rounded-[10px] border border-[#555] p-4">
+                        <div className="mt-4 rounded-[10px] border border-border-strong p-4">
                             <p className="font-semibold">New version: v{updateState.version}</p>
-                            {updateState.releaseNotes && <p className="mt-2 whitespace-pre-wrap text-sm text-[#d3d3d3]">{String(updateState.releaseNotes).replace(/<[^>]+>/g, "")}</p>}
-                            <button type="button" onClick={() => void downloadUpdate()} disabled={updateBusy} className="mt-3 rounded-[10px] bg-[#d3d3d3] px-4 py-2 text-sm font-semibold text-[#1a1a1a] disabled:opacity-50">Download and install</button>
+                            {updateState.releaseNotes && <p className="mt-2 whitespace-pre-wrap text-sm text-text-2">{String(updateState.releaseNotes).replace(/<[^>]+>/g, "")}</p>}
+                            <button type="button" onClick={() => void downloadUpdate()} disabled={updateBusy} className="mt-3 rounded-[10px] bg-accent px-4 py-2 text-sm font-semibold text-ink disabled:opacity-50">Download and install</button>
                         </div>
                     )}
-                    {updateState.status === "downloading" && <p className="mt-4 text-sm text-[#ababab]">Downloading update. You can keep using Tyep while it downloads.</p>}
+                    {updateState.status === "downloading" && <p className="mt-4 text-sm text-text-3">Downloading update. You can keep using Tyep while it downloads.</p>}
                     {updateState.status === "downloaded" && (
-                        <button type="button" onClick={() => void installUpdate()} disabled={updateBusy} className="mt-4 rounded-[10px] bg-[#d3d3d3] px-4 py-2 text-sm font-semibold text-[#1a1a1a] disabled:opacity-50">Restart and install</button>
+                        <button type="button" onClick={() => void installUpdate()} disabled={updateBusy} className="mt-4 rounded-[10px] bg-accent px-4 py-2 text-sm font-semibold text-ink disabled:opacity-50">Restart and install</button>
                     )}
                 </section>
 
-                <section className="mt-6 rounded-[20px] bg-[#2a2a2a] p-5">
+                <section className="mt-6 rounded-[20px] bg-surface-1 p-5">
                     <div className="flex items-center justify-between gap-3">
                         <h2 className="text-lg font-semibold">Technical details</h2>
-                        <button type="button" onClick={() => void copyDetails()} className="inline-flex items-center gap-2 rounded-[8px] border border-[#555] px-3 py-1.5 text-xs font-semibold text-[#d3d3d3]">
+                        <button type="button" onClick={() => void copyDetails()} className="inline-flex items-center gap-2 rounded-[8px] border border-border-strong px-3 py-1.5 text-xs font-semibold text-text-2">
                             <FaCopy /> Copy details
                         </button>
                     </div>
-                    {copyMessage && <p className="mt-2 text-xs text-[#ababab]" role="status">{copyMessage}</p>}
+                    {copyMessage && <p className="mt-2 text-xs text-text-3" role="status">{copyMessage}</p>}
                     <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
                         {[
                             ["Electron", appInfo?.electronVersion],
@@ -165,8 +172,8 @@ const Version = () => {
                             ["Database schema", appInfo?.databaseSchemaVersion],
                             ["Build type", appInfo?.packaged ? "Installed" : "Development"],
                         ].map(([label, value]) => (
-                            <div key={label} className="rounded-[8px] bg-[#1f1f1f] px-3 py-2">
-                                <dt className="text-xs text-[#ababab]">{label}</dt>
+                            <div key={label} className="rounded-[8px] bg-surface-0 px-3 py-2">
+                                <dt className="text-xs text-text-3">{label}</dt>
                                 <dd className="mt-1 break-all">{value || "-"}</dd>
                             </div>
                         ))}

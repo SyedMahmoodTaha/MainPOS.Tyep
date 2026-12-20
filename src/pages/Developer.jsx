@@ -10,6 +10,7 @@ import {
   saveTables,
 } from "../utils/catalog";
 import { resetBillSequence } from "../utils/orderStorage";
+import { requestConfirmation } from "../utils/interactions";
 
 const isSpecialCategory = (category) => ["favourites", "favorites", "all", "frequently used"].includes(String(category).toLowerCase());
 
@@ -51,7 +52,7 @@ const Developer = () => {
 
   if (!canUseDeveloperMode) {
     return (
-      <main className="min-h-screen bg-[#1f1f1f] p-6 text-[#f5f5f5]">
+      <main className="min-h-screen bg-surface-0 p-6 text-text-1">
         <p>These tools are not available to your account.</p>
       </main>
     );
@@ -227,7 +228,13 @@ const Developer = () => {
     const confirmation = affectedItems.length
       ? `Delete "${category}"? ${affectedItems.length} menu item${affectedItems.length === 1 ? "" : "s"} will be moved to "${nextFallbackCategory}".`
       : `Delete "${category}"?`;
-    if (!window.confirm(confirmation)) return;
+    const confirmed = await requestConfirmation({
+      title: "Delete this category?",
+      message: confirmation,
+      confirmLabel: "Delete category",
+      tone: "danger",
+    });
+    if (!confirmed) return;
 
     const nextCategories = catalog.categories.filter((candidate) => candidate.toLowerCase() !== categoryKey);
     if (affectedItems.length > 0 && !nextCategories.some((candidate) => candidate.toLowerCase() === nextFallbackCategory.toLowerCase())) {
@@ -268,29 +275,30 @@ const Developer = () => {
       setMessage(`Could not save tables: ${error.message}`);
     }
   };
-  const resetBill = () => {
-    if (
-      !window.confirm(
-        "Reset bill numbering to 001? All sales data will be preserved.",
-      )
-    )
-      return;
+  const resetBill = async () => {
+    const confirmed = await requestConfirmation({
+      title: "Reset bill numbering?",
+      message: "Reset bill numbering to 001? All sales data will be preserved.",
+      confirmLabel: "Reset numbering",
+      tone: "danger",
+    });
+    if (!confirmed) return;
     resetBillSequence();
     setMessage("Bill numbering reset to 001");
   };
   return (
-    <main className="min-h-screen bg-[#1f1f1f] px-4 py-6 text-[#f5f5f5] sm:px-6">
+    <main className="min-h-screen bg-surface-0 px-4 py-6 text-text-1 sm:px-6">
       <div className="mx-auto max-w-6xl">
         <div className="mb-8 flex items-center gap-4">
           <Link
             to={backPath}
-            className="rounded-full p-3 text-[#d3d3d3] hover:bg-[#d3d3d3] hover:text-[#1a1a1a]"
+            className="rounded-full p-3 text-text-2 hover:bg-accent hover:text-ink"
             aria-label={backPath === "/more-settings" ? "Back to More Settings" : "Back to home"}
           >
             <FaArrowLeft />
           </Link>
           <div>
-            <p className="text-sm uppercase tracking-[0.2em] text-[#ababab]">
+            <p className="text-sm uppercase tracking-[0.2em] text-text-3">
               {isAdmin ? "Admin tools" : user.role === "Manager" ? "Manager tools" : "Account"}
             </p>
             <h1 className="text-3xl font-semibold">{isAdmin ? "Developer Mode" : user.role === "Manager" ? "Menu Management" : "My Password"}</h1>
@@ -298,7 +306,7 @@ const Developer = () => {
         </div>
         <div className="grid gap-4 lg:grid-cols-2">
           {canManageCatalog && <>
-          <section className="rounded-[20px] bg-[#2a2a2a] p-5">
+          <section className="rounded-[20px] bg-surface-1 p-5">
             <h2 className="mb-4 text-xl font-semibold">
               Menu items and pricing
             </h2>
@@ -360,7 +368,7 @@ const Developer = () => {
                 }
                 className="field"
               />
-              <label className="flex items-center gap-2 text-sm text-[#ababab]">
+              <label className="flex items-center gap-2 text-sm text-text-3">
                 <input
                   type="checkbox"
                   checked={newItem.favorite}
@@ -386,11 +394,11 @@ const Developer = () => {
                 }
                 className="field"
               />
-              <button className="rounded-[10px] bg-[#d3d3d3] px-3 py-2 text-sm font-semibold text-[#1a1a1a] sm:col-span-2">
+              <button className="rounded-[10px] bg-accent px-3 py-2 text-sm font-semibold text-ink sm:col-span-2">
                 Add item
               </button>
             </form>
-            <label className="mt-4 grid gap-2 text-sm text-[#ababab]">
+            <label className="mt-4 grid gap-2 text-sm text-text-3">
               Search menu items
               <input
                 type="search"
@@ -404,11 +412,11 @@ const Developer = () => {
               {filteredMenuItems.map((item) => (
                 <div
                   key={item.id}
-                  className="flex items-center justify-between gap-3 rounded-[10px] bg-[#333333] px-3 py-2 text-sm"
+                  className="flex items-center justify-between gap-3 rounded-[10px] bg-surface-muted px-3 py-2 text-sm"
                 >
                   <div className="min-w-0">
                     <p className="truncate font-medium">{item.name}</p>
-                    <p className="truncate text-xs text-[#ababab]">
+                    <p className="truncate text-xs text-text-3">
                       {item.code ? `Code ${item.code} · ` : ""}{item.category} · Base {item.price}
                       {item.variations?.length
                         ? ` · ${item.variations.length} variation${item.variations.length === 1 ? "" : "s"}`
@@ -419,7 +427,7 @@ const Developer = () => {
                     <button
                       type="button"
                       onClick={() => openEditItem(item)}
-                      className="flex size-8 items-center justify-center rounded-[8px] text-[#d3d3d3] hover:bg-[#d3d3d3] hover:text-[#1a1a1a]"
+                      className="flex size-8 items-center justify-center rounded-[8px] text-text-2 hover:bg-accent hover:text-ink"
                       aria-label={`Edit ${item.name}`}
                       title="Edit item"
                     >
@@ -428,7 +436,7 @@ const Developer = () => {
                     <button
                       type="button"
                       onClick={() => deleteItem(item.id)}
-                      className="flex size-8 items-center justify-center rounded-[8px] text-[#f08080] hover:bg-[#f08080] hover:text-[#1a1a1a]"
+                      className="flex size-8 items-center justify-center rounded-[8px] text-danger hover:bg-danger hover:text-solid-foreground"
                       aria-label={`Delete ${item.name}`}
                       title="Delete item"
                     >
@@ -438,13 +446,13 @@ const Developer = () => {
                 </div>
               ))}
               {filteredMenuItems.length === 0 && (
-                <p className="rounded-[10px] bg-[#333333] px-3 py-4 text-sm text-[#ababab]">
+                <p className="rounded-[10px] bg-surface-muted px-3 py-4 text-sm text-text-3">
                   No menu items match this search.
                 </p>
               )}
             </div>
           </section>
-          <section className="rounded-[20px] bg-[#2a2a2a] p-5">
+          <section className="rounded-[20px] bg-surface-1 p-5">
             <h2 className="mb-4 text-xl font-semibold">Categories</h2>
             <form onSubmit={addCategory} className="flex gap-2">
               <input
@@ -454,7 +462,7 @@ const Developer = () => {
                 onChange={(e) => setNewCategory(e.target.value)}
                 className="field min-w-0 flex-1"
               />
-              <button className="rounded-[10px] bg-[#d3d3d3] px-3 py-2 text-sm font-semibold text-[#1a1a1a]">
+              <button className="rounded-[10px] bg-accent px-3 py-2 text-sm font-semibold text-ink">
                 Add
               </button>
             </form>
@@ -464,7 +472,7 @@ const Developer = () => {
                 .map((category) => (
                   <span
                     key={category}
-                    className="flex items-center gap-2 rounded-full bg-[#3a3a3a] px-3 py-2 text-sm"
+                    className="flex items-center gap-2 rounded-full bg-surface-2 px-3 py-2 text-sm"
                   >
                     {category}
                     <button
@@ -472,7 +480,7 @@ const Developer = () => {
                       onClick={() => deleteCategory(category)}
                       aria-label={`Delete category ${category}`}
                       title="Delete category"
-                      className="flex size-5 items-center justify-center rounded-full text-[#f08080] hover:bg-[#f08080] hover:text-[#1a1a1a]"
+                      className="flex size-5 items-center justify-center rounded-full text-danger hover:bg-danger hover:text-solid-foreground"
                     >
                       <FaTrashCan className="size-3" />
                     </button>
@@ -481,7 +489,7 @@ const Developer = () => {
             </div>
           </section>
           </>}
-          {isAdmin && <section className="rounded-[20px] bg-[#2a2a2a] p-5">
+          {isAdmin && <section className="rounded-[20px] bg-surface-1 p-5">
             <h2 className="mb-4 text-xl font-semibold">Tables</h2>
             <form onSubmit={addTable} className="flex gap-2">
               <input
@@ -491,7 +499,7 @@ const Developer = () => {
                 onChange={(e) => setNewTable(e.target.value)}
                 className="field min-w-0 flex-1"
               />
-              <button className="rounded-[10px] bg-[#d3d3d3] px-3 py-2 text-sm font-semibold text-[#1a1a1a]">
+              <button className="rounded-[10px] bg-accent px-3 py-2 text-sm font-semibold text-ink">
                 Add
               </button>
             </form>
@@ -499,14 +507,14 @@ const Developer = () => {
               {tables.map((table) => (
                 <span
                   key={table}
-                  className="flex items-center gap-2 rounded-full bg-[#3a3a3a] px-3 py-2 text-sm"
+                  className="flex items-center gap-2 rounded-full bg-surface-2 px-3 py-2 text-sm"
                 >
                   {table}
                   <button
                     type="button"
                     onClick={() => deleteTable(table)}
                     aria-label={`Delete table ${table}`}
-                    className="text-[#f08080]"
+                    className="text-danger"
                   >
                     &times;
                   </button>
@@ -516,16 +524,16 @@ const Developer = () => {
           </section>}
         </div>
         {isAdmin && (
-          <section className="mt-4 rounded-[20px] border border-[#553838] bg-[#2a2a2a] p-5">
+          <section className="mt-4 rounded-[20px] border border-border-danger bg-surface-1 p-5">
             <h2 className="text-lg font-semibold">Bill numbering</h2>
-            <p className="mt-1 text-sm text-[#ababab]">
+            <p className="mt-1 text-sm text-text-3">
               Reset the bill counter back to 001. All sales data and reports are
               preserved.
             </p>
             <button
               type="button"
               onClick={resetBill}
-              className="mt-4 rounded-[10px] bg-[#f08080] px-4 py-2 text-sm font-semibold text-[#1a1a1a] hover:bg-[#ff9b9b]"
+              className="mt-4 rounded-[10px] bg-danger px-4 py-2 text-sm font-semibold text-ink hover:bg-danger-soft"
             >
               Reset bill numbering
             </button>
@@ -540,11 +548,11 @@ const Developer = () => {
           >
             <form
               onSubmit={saveEditedItem}
-              className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[20px] bg-[#2a2a2a] p-5 shadow-2xl"
+              className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[20px] bg-surface-1 p-5 shadow-2xl"
             >
               <div className="mb-5 flex items-center justify-between">
                 <div>
-                  <p className="text-sm uppercase tracking-[0.16em] text-[#ababab]">
+                  <p className="text-sm uppercase tracking-[0.16em] text-text-3">
                     Menu item
                   </p>
                   <h2 id="edit-item-title" className="text-xl font-semibold">
@@ -557,14 +565,14 @@ const Developer = () => {
                     setEditingItem(null);
                     setEditDraft(null);
                   }}
-                  className="rounded-full p-2 text-xl text-[#ababab] hover:bg-[#3a3a3a]"
+                  className="rounded-full p-2 text-xl text-text-3 hover:bg-surface-2"
                   aria-label="Close edit item"
                 >
                   &times;
                 </button>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="grid gap-1 text-sm text-[#ababab]">
+                <label className="grid gap-1 text-sm text-text-3">
                   Name
                   <input
                     required
@@ -575,7 +583,7 @@ const Developer = () => {
                     className="field"
                   />
                 </label>
-                <label className="grid gap-1 text-sm text-[#ababab]">
+                <label className="grid gap-1 text-sm text-text-3">
                   Code
                   <input
                     value={editDraft.code}
@@ -585,7 +593,7 @@ const Developer = () => {
                     className="field"
                   />
                 </label>
-                <label className="grid gap-1 text-sm text-[#ababab]">
+                <label className="grid gap-1 text-sm text-text-3">
                   Category
                   <div className="relative">
                     <select
@@ -605,7 +613,7 @@ const Developer = () => {
                     </select>
                   </div>
                 </label>
-                <label className="grid gap-1 text-sm text-[#ababab]">
+                <label className="grid gap-1 text-sm text-text-3">
                   Base price
                   <input
                     required
@@ -618,7 +626,7 @@ const Developer = () => {
                     className="field"
                   />
                 </label>
-                <label className="grid gap-1 text-sm text-[#ababab]">
+                <label className="grid gap-1 text-sm text-text-3">
                   Diet
                   <div className="relative">
                     <select
@@ -633,7 +641,7 @@ const Developer = () => {
                     </select>
                   </div>
                 </label>
-                <label className="flex items-center gap-2 self-end pb-2 text-sm text-[#ababab]">
+                <label className="flex items-center gap-2 self-end pb-2 text-sm text-text-3">
                   <input
                     type="checkbox"
                     checked={Boolean(editDraft.favorite)}
@@ -650,7 +658,7 @@ const Developer = () => {
                   <button
                     type="button"
                     onClick={addEditVariation}
-                    className="rounded-[10px] border border-[#555555] px-3 py-2 text-sm text-[#d3d3d3]"
+                    className="rounded-[10px] border border-border-strong px-3 py-2 text-sm text-text-2"
                   >
                     Add variation
                   </button>
@@ -661,7 +669,7 @@ const Developer = () => {
                       key={`${editingItem.id}-variation-${index}`}
                       className="flex items-end gap-2"
                     >
-                      <label className="grid min-w-0 flex-1 gap-1 text-sm text-[#ababab]">
+                      <label className="grid min-w-0 flex-1 gap-1 text-sm text-text-3">
                         Name
                         <input
                           value={variation.name}
@@ -673,7 +681,7 @@ const Developer = () => {
                           className="field"
                         />
                       </label>
-                      <label className="grid w-28 gap-1 text-sm text-[#ababab]">
+                      <label className="grid w-28 gap-1 text-sm text-text-3">
                         Price
                         <input
                           type="text"
@@ -690,7 +698,7 @@ const Developer = () => {
                       <button
                         type="button"
                         onClick={() => removeEditVariation(index)}
-                        className="flex size-[38px] shrink-0 items-center justify-center self-end rounded-[10px] text-[#f08080] hover:bg-[#f08080] hover:text-[#1a1a1a]"
+                        className="flex size-[38px] shrink-0 items-center justify-center self-end rounded-[10px] text-danger hover:bg-danger hover:text-solid-foreground"
                         aria-label={`Remove ${variation.name || "variation"}`}
                       >
                         <FaTrashCan />
@@ -706,13 +714,13 @@ const Developer = () => {
                     setEditingItem(null);
                     setEditDraft(null);
                   }}
-                  className="rounded-[10px] px-4 py-2 text-sm text-[#ababab] hover:bg-[#3a3a3a]"
+                  className="rounded-[10px] px-4 py-2 text-sm text-text-3 hover:bg-surface-2"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="rounded-[10px] bg-[#d3d3d3] px-4 py-2 text-sm font-semibold text-[#1a1a1a]"
+                  className="rounded-[10px] bg-accent px-4 py-2 text-sm font-semibold text-ink"
                 >
                   Save changes
                 </button>
@@ -720,7 +728,7 @@ const Developer = () => {
             </form>
           </div>
         )}
-        {message && <p className="mt-4 text-sm text-[#a7d7a7]">{message}</p>}
+        {message && <p className="mt-4 text-sm text-success-text">{message}</p>}
       </div>
     </main>
   );

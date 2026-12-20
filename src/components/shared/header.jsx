@@ -122,7 +122,7 @@ const Header = () => {
     };
 
     return(
-       <header ref={containerRef} className="relative flex flex-col gap-3 bg-[#1a1a1a] px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+       <header ref={containerRef} className="relative flex flex-col gap-3 bg-surface-contrast px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
         <div className="flex items-center justify-between gap-3 sm:justify-start">
             <div className="flex items-center gap-2">
                 <img src={logo} className="h-auto w-14" alt="Tyep logo" />
@@ -130,29 +130,29 @@ const Header = () => {
         </div>
 
         <div className="relative w-full sm:max-w-[520px]">
-            <div className="flex items-center gap-3 rounded-[15px] border border-[#2e2e2e] bg-[#1f1f1f] px-3 py-2 shadow-inner shadow-black/20 sm:gap-4 sm:px-5">
-                <FaSearch className="text-sm text-[#f5f5f5] sm:text-base" />
+            <div className="flex items-center gap-3 rounded-[15px] border border-border-soft bg-surface-0 px-3 py-2 shadow-inner shadow-black/20 sm:gap-4 sm:px-5">
+                <FaSearch className="text-sm text-text-1 sm:text-base" />
                 <input
                     type="text"
                     value={searchQuery}
                     onChange={(event) => setSearchQuery(event.target.value)}
                     placeholder="Search everything..."
-                    className="w-full bg-transparent text-sm text-[#f5f5f5] outline-none placeholder:text-[#777] sm:text-base"
+                    className="w-full bg-transparent text-sm text-text-1 outline-none placeholder:text-subtle sm:text-base"
                     aria-label="Global search"
                 />
             </div>
             {searchQuery.trim() && (
-                <div className="absolute left-0 right-0 top-[calc(100%+10px)] z-40 rounded-[18px] border border-[#3a3a3a] bg-[#1f1f1f] p-2 shadow-2xl">
+                <div className="absolute left-0 right-0 top-[calc(100%+10px)] z-40 rounded-[18px] border border-border-soft bg-surface-0 p-2 shadow-2xl">
                     {searchResults.length === 0 ? (
-                        <div className="px-3 py-3 text-sm text-[#ababab]">No matches found</div>
+                        <div className="px-3 py-3 text-sm text-text-3">No matches found</div>
                     ) : (
                         searchResults.map((result, index) => (
-                            <button key={`${result.section}-${result.label}-${index}`} type="button" onClick={() => handleResultClick(result)} className="flex w-full items-center justify-between rounded-[12px] px-3 py-2 text-left transition-colors hover:bg-[#2a2a2a]">
+                            <button key={`${result.section}-${result.label}-${index}`} type="button" onClick={() => handleResultClick(result)} className="flex w-full items-center justify-between rounded-[12px] px-3 py-2 text-left transition-colors hover:bg-surface-1">
                                 <div>
-                                    <div className="text-sm font-medium text-[#f5f5f5]">{result.label}</div>
-                                    <div className="text-[10px] uppercase tracking-[0.14em] text-[#ababab]">{result.section}</div>
+                                    <div className="text-sm font-medium text-text-1">{result.label}</div>
+                                    <div className="text-[10px] uppercase tracking-[0.14em] text-text-3">{result.section}</div>
                                 </div>
-                                {result.user && <span className="rounded-full bg-[#2a2a2a] px-2 py-1 text-[10px] text-[#d3d3d3]">{result.user.role}</span>}
+                                {result.user && <span className="rounded-full bg-surface-1 px-2 py-1 text-[10px] text-text-2">{result.user.role}</span>}
                             </button>
                         ))
                     )}
@@ -167,38 +167,38 @@ const Header = () => {
                         event.preventDefault();
                         setIsProfileOpen((value) => !value);
                     }
-                }} className="flex cursor-pointer items-center gap-3 rounded-full px-2 py-1 text-left transition-colors hover:bg-[#2a2a2a]" aria-label="Open account menu">
+                }} className="flex cursor-pointer items-center gap-3 rounded-full px-2 py-1 text-left transition-colors hover:bg-surface-1" aria-label="Open account menu">
                     {profilePhoto
                         ? <img src={profilePhoto} alt="" className="size-9 rounded-full object-cover sm:size-10" />
-                        : <FaUserCircle className="text-3xl text-[#f5f5f5] sm:text-4xl" />}
+                        : <FaUserCircle className="text-3xl text-text-1 sm:text-4xl" />}
                     <div className="flex min-w-0 flex-col items-start">
-                        <h1 className="max-w-[140px] truncate text-sm font-semibold text-[#f5f5f5] sm:max-w-none sm:text-base">{user?.name}</h1>
-                        <p className="text-[10px] font-medium text-[#ababab] sm:text-xs">{user?.role}</p>
+                        <h1 className="max-w-[140px] truncate text-sm font-semibold text-text-1 sm:max-w-none sm:text-base">{user?.name}</h1>
+                        <p className="text-[10px] font-medium text-text-3 sm:text-xs">{user?.role}</p>
                     </div>
                 </div>
                 {isProfileOpen && (
-                    <div className="absolute right-0 top-[calc(100%+12px)] z-50 w-[min(18rem,calc(100vw-2rem))] rounded-[18px] border border-[#3a3a3a] bg-[#1f1f1f] p-4 shadow-2xl">
-                        <div className="mb-4 flex items-center gap-3 rounded-[12px] bg-[#2a2a2a] p-3">
+                    <div className="absolute right-0 top-[calc(100%+12px)] z-50 w-[min(18rem,calc(100vw-2rem))] rounded-[18px] border border-border-soft bg-surface-0 p-4 shadow-2xl">
+                        <div className="mb-4 flex items-center gap-3 rounded-[12px] bg-surface-1 p-3">
                             {profilePhoto
                                 ? <img src={profilePhoto} alt="" className="size-10 rounded-full object-cover" />
-                                : <FaUserCircle className="text-2xl text-[#d3d3d3]" />}
+                                : <FaUserCircle className="text-2xl text-text-2" />}
                             <div>
-                                <div className="font-semibold text-[#f5f5f5]">{user?.name}</div>
-                                <div className="text-xs text-[#ababab]">{user?.role}</div>
+                                <div className="font-semibold text-text-1">{user?.name}</div>
+                                <div className="text-xs text-text-3">{user?.role}</div>
                             </div>
                         </div>
                         <button type="button" onClick={() => {
                             setIsProfileOpen(false);
                             navigate("/my-account", { state: { from: "/" } });
-                        }} className="mb-3 flex w-full items-center gap-2 rounded-[12px] border border-[#444] px-3 py-2 text-sm text-[#f5f5f5] hover:bg-[#2a2a2a]">
+                        }} className="mb-3 flex w-full items-center gap-2 rounded-[12px] border border-border px-3 py-2 text-sm text-text-1 hover:bg-surface-1">
                             <FaUserCircle />
                             My Account
                         </button>
-                        <div className="mb-3 flex items-center justify-between rounded-[12px] border border-[#444] bg-[#1f1f1f] px-3 py-2">
-                            <span className="text-sm text-[#ababab]">Dark mode</span>
+                        <div className="mb-3 flex items-center justify-between rounded-[12px] border border-border bg-surface-0 px-3 py-2">
+                            <span className="text-sm text-text-3">Dark mode</span>
                             <ThemeToggle />
                         </div>
-                        <button type="button" onClick={handleSignOut} className="flex w-full items-center justify-center gap-2 rounded-[12px] bg-[#d3d3d3] px-3 py-2 text-sm font-semibold text-[#1a1a1a] transition-colors hover:bg-white">
+                        <button type="button" onClick={handleSignOut} className="flex w-full items-center justify-center gap-2 rounded-[12px] bg-accent px-3 py-2 text-sm font-semibold text-ink transition-colors hover:bg-accent-hover">
                             <FaSignOutAlt />
                             Logout
                         </button>
