@@ -448,6 +448,12 @@ const saveHeldOrdersToDb = (app, heldOrders) => {
     return heldOrders;
 };
 
+const closeDatabase = () => {
+    if (!sqliteDb) return;
+    sqliteDb.close();
+    sqliteDb = null;
+};
+
 const prepareCleanWindowsData = (app) => {
     if (process.platform !== "win32") return false;
     const dataDirectory = getDataDirectory(app);
@@ -473,6 +479,7 @@ module.exports = {
     saveOrdersToDb,
     getHeldOrdersFromDb,
     saveHeldOrdersToDb,
+    closeDatabase,
     getCustomersFromDb,
     getCustomerByPhoneFromDb,
     updateCustomerNotesInDb,

@@ -7,6 +7,7 @@ import {
     initializeDatabase,
     listDbTables,
     saveHeldOrdersToDb,
+    closeDatabase,
 } from "../../electron/db-core.cjs";
 
 const originalUserData = process.env.TYEP_USER_DATA;
@@ -18,6 +19,7 @@ const app = {
 };
 
 afterAll(() => {
+    closeDatabase();
     if (originalUserData === undefined) delete process.env.TYEP_USER_DATA;
     else process.env.TYEP_USER_DATA = originalUserData;
     fs.rmSync(temporaryDirectory, { recursive: true, force: true });
