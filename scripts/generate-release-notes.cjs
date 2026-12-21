@@ -8,7 +8,7 @@ if (!fs.existsSync(knownIssuesPath)) {
   throw new Error("KNOWN-ISSUES.md is missing. Generate the test report before publishing.");
 }
 
-const knownIssues = fs.readFileSync(knownIssuesPath, "utf8");
+const knownIssues = fs.readFileSync(knownIssuesPath, "utf8").replace(/\r\n/g, "\n");
 const failureCount = knownIssues.match(/\*\*Failing test count:\*\*\s*(\d+)/)?.[1] || "unknown";
 const failureSection = knownIssues.match(/## Failed tests and user-visible impact\n([\s\S]*?)(?=\n## |\s*$)/)?.[1]?.trim();
 const knownUserIssues = knownIssues.match(/## Known user-visible problems\n([\s\S]*?)(?=\n## |\s*$)/)?.[1]?.trim()

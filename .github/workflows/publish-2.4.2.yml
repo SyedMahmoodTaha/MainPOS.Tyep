@@ -1,0 +1,40 @@
+name: Publish 2.4.2 release
+
+on:
+  push:
+    branches:
+      - v2.4.1
+    paths:
+      - .github/workflows/publish-2.4.2.yml
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout release notes
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Generate corrected release notes
+        run: node scripts/generate-release-notes.cjs
+
+      - name: Publish existing release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit v2.4.2 --title "Tyep v2.4.2" --notes-file release-notes.md --draft=false
+
+      - name: Verify published release and updater metadata
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p release-check
+          gh release view v2.4.2 --json url,isDraft,assets > release-check/release.json
+          gh release download v2.4.2 --pattern latest.yml --dir release-check
+          node -e "const fs=require('node:fs');const release=JSON.parse(fs.readFileSync('release-check/release.json','utf8'));const assets=release.assets.map(asset=>asset.name);if(release.isDraft)throw new Error('Release is still a draft');for(const name of ['Tyep-Setup-2.4.2.exe','latest.yml'])if(!assets.includes(name))throw new Error('Missing release asset: '+name);const metadata=fs.readFileSync('release-check/latest.yml','utf8');if(!/^version:\\s*['\"]?2\\.4\\.2['\"]?\\s*$/m.test(metadata))throw new Error('latest.yml does not declare version 2.4.2');console.log('Published release verified:',release.url)"

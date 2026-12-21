@@ -1,4 +1,14 @@
-import { readFileSync } from "node:fs";
+import {
+    copyFileSync,
+    mkdtempSync,
+    mkdirSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { verifyReleaseVersion } from "../../scripts/verify-release-version.cjs";
 
@@ -10,5 +20,52 @@ describe("release tag validation", () => {
         expect(() => verifyReleaseVersion(`v${version}`, version)).not.toThrow();
         expect(() => verifyReleaseVersion("v2.3.4", version))
             .toThrow(`Expected tag v${version}`);
+    });
+
+    it("includes known user-visible issues when the report uses Windows line endings", () => {
+        const tempRoot = mkdtempSync(path.join(tmpdir(), "tyep-release-notes-"));
+        const scriptsDir = path.join(tempRoot, "scripts");
+        mkdirSync(scriptsDir);
+        copyFileSync(
+            new URL("../../scripts/generate-release-notes.cjs", import.meta.url),
+            path.join(scriptsDir, "generate-release-notes.cjs"),
+        );
+        writeFileSync(path.join(tempRoot, "package.json"), JSON.stringify({ version: "2.4.2" }));
+        writeFileSync(
+            path.join(tempRoot, "KNOWN-ISSUES.md"),
+            [
+                "# Known Issues",
+                "",
+                "**Failing test count:** 0",
+                "",
+                "## Failed tests and user-visible impact",
+                "",
+                "| None recorded | — | No failing test result was recorded. | — | No test-reported cashier problem. |",
+                "",
+                "## Known user-visible problems",
+                "",
+                "- Windows scaling can make printed bills oversized.",
+                "- KOT printing does not match the preview.",
+                "",
+                "## Not done yet",
+                "",
+                "- Physical printer checks remain.",
+                "",
+            ].join("\r\n"),
+            "utf8",
+        );
+
+        try {
+            execFileSync(process.execPath, [path.join(scriptsDir, "generate-release-notes.cjs")], {
+                cwd: tempRoot,
+            });
+            const notes = readFileSync(path.join(tempRoot, "release-notes.md"), "utf8");
+
+            expect(notes).toContain("- Windows scaling can make printed bills oversized.");
+            expect(notes).toContain("- KOT printing does not match the preview.");
+            expect(notes).not.toContain("No additional known printing problems were recorded.");
+        } finally {
+            rmSync(tempRoot, { recursive: true, force: true });
+        }
     });
 });
