@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import * as fc from "fast-check";
+import { readFileSync } from "node:fs";
 import { defaultBillTemplates, normalizeBillTemplates } from "../../src/utils/billTemplates.js";
 import { renderReceiptHtml } from "../../src/utils/orderStorage.js";
 import { recordGeneratedCases } from "../helpers/record-generated-cases.js";
+
+const electronMain = readFileSync(new URL("../../electron/main.cjs", import.meta.url), "utf8");
 
 describe("B bill layout rendering", () => {
   it("renders the kitchen KOT test order with customer, items, note, and payment status", () => {
@@ -34,9 +37,23 @@ describe("B bill layout rendering", () => {
       expect(html).toContain("Customer Notes: paid");
       expect(html).toContain("Payment Status");
       expect(html).toContain("<strong>Due</strong>");
+      expect(html).toContain("@page { size: 80mm auto");
+      expect(html).toContain("width: 72mm");
+      expect(html).toContain("font: 700 14px/1.35");
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("uses the same receipt HTML for both raw KOT and customer-bill printing", () => {
+    const printOrderSource = electronMain.slice(
+      electronMain.indexOf("const printOrder = async"),
+      electronMain.indexOf("app.whenReady().then"),
+    );
+
+    expect(printOrderSource.match(/renderReceiptHtmlToEscPos\(/g)).toHaveLength(2);
+    expect(printOrderSource).not.toContain("createEscPosReceipt(order, destination");
+    expect(printOrderSource).toContain("const printHtml = embedDefaultReceiptLogo(html, savedSettings.logoDarkness);");
   });
 
   it("renders 1000 generated receipt layouts", () => {

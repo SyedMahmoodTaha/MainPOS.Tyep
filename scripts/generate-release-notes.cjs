@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
+const { version } = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 const knownIssuesPath = path.join(root, "KNOWN-ISSUES.md");
 if (!fs.existsSync(knownIssuesPath)) {
   throw new Error("KNOWN-ISSUES.md is missing. Generate the test report before publishing.");
@@ -14,11 +15,11 @@ const visibleIssues = failureSection && !failureSection.includes("| None recorde
   ? failureSection.split(/\r?\n/).filter((line) => line.startsWith("|")).join("\n")
   : `No failed test was recorded. Skipped and incomplete areas are documented in KNOWN-ISSUES.md.`;
 
-const notes = `## What's new in 2.4.0
+const notes = `## What's new in ${version}
 
-- Paste WhatsApp orders into billing and review the customer, items, menu matches, prices and chef notes before adding them.
-- Improved cashier order review and added more useful test results and error messages.
-- Existing order, print and sync settings are retained; verify both PCs use the same release before trading.
+- The order screen gives more room to products and uses consistent compact action buttons.
+- KOT preview and thermal printing now share the same 79/80 mm HTML layout, including fonts, spacing and item notes.
+- Customer bill and KOT preferences are separated; saved choices remain in place, and “Photo Style” is now “Full Bill”.
 
 ## Known issues
 
@@ -30,7 +31,7 @@ See KNOWN-ISSUES.md in the test-results artifact for incomplete areas and checks
 
 ## How to update
 
-Back up %APPDATA%\\Tyep POS on both PCs. Update the host first, then test a bill and a KOT print. After those checks pass, update the client. Both PCs must be on 2.4.0.
+Back up %APPDATA%\\Tyep POS on both PCs. Update the host first, then test a bill and a KOT print. After those checks pass, update the client. Both PCs must be on ${version}.
 
 ## How to go back
 

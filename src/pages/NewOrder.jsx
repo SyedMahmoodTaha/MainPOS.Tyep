@@ -26,6 +26,7 @@ import {
 import { measureNextPaint } from "../utils/devPerfProbe";
 import { getInteractionOrigin, notifyUser, showUndoToast } from "../utils/interactions";
 const orderCharges = { Parcel: "", Takeaway: "", Delivery: "" };
+const ORDER_SCREEN_BUTTON_CLASS = "h-7 min-h-7 whitespace-nowrap rounded-[8px] border px-1.5 py-0 text-center text-[12px] leading-4 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus";
 
 const formatCurrency = (amount) => new Intl.NumberFormat("en-IN", {
     style: "currency",
@@ -1199,7 +1200,7 @@ const NewOrder = () => {
                                             if (orderType === type) toggleOrderType(type);
                                             else changeOrderType(type);
                                         }}
-                                        className={`min-h-11 rounded-[12px] border px-2 text-center text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${orderType === type
+                                        className={`${ORDER_SCREEN_BUTTON_CLASS} ${orderType === type
                                             ? "border-border-accent bg-accent text-ink"
                                             : "border-border bg-surface-0 text-text-2 hover:bg-surface-2 hover:text-text-1"}`}
                                     >
@@ -1303,7 +1304,7 @@ const NewOrder = () => {
                                 </div>
                                 <div className="text-right">
                                     <div className="flex items-center gap-2">
-                                        <button type="button" onClick={openOrderNote} className={`flex min-h-11 min-w-11 items-center justify-center rounded-[12px] border ${orderNote ? "border-border-accent bg-accent text-ink" : "border-border text-text-3 hover:bg-surface-2 hover:text-text-1"}`} aria-label="Add order note" title="Add order note">
+                                        <button type="button" onClick={openOrderNote} className={`${ORDER_SCREEN_BUTTON_CLASS} flex size-7 min-w-7 items-center justify-center px-0 ${orderNote ? "border-border-accent bg-accent text-ink" : "border-border text-text-3 hover:bg-surface-2 hover:text-text-1"}`} aria-label="Add order note" title="Add order note">
                                             <FaRegStickyNote className="size-4" />
                                         </button>
                                         <button
@@ -1313,11 +1314,11 @@ const NewOrder = () => {
                                             aria-label={`Payment status: ${paymentStatus === "paid" ? "Paid" : "Due"}`}
                                             title={`Payment status: ${paymentStatus === "paid" ? "Paid" : "Due"}`}
                                             onClick={() => setPaymentStatus((currentStatus) => currentStatus === "paid" ? "due" : "paid")}
-                                            className={`flex size-8 items-center justify-center rounded-[10px] text-[9px] font-bold text-solid-foreground transition-colors ${paymentStatus === "paid" ? "bg-success hover:bg-success" : "bg-danger hover:bg-danger"}`}
+                                            className={`${ORDER_SCREEN_BUTTON_CLASS} flex size-7 items-center justify-center border-0 px-0 font-bold text-solid-foreground ${paymentStatus === "paid" ? "bg-success hover:bg-success" : "bg-danger hover:bg-danger"}`}
                                         >
                                             {paymentStatus === "paid" ? "Paid" : "Due"}
                                         </button>
-                                        <button type="button" onClick={clearOrder} disabled={cart.length === 0} className="flex min-h-11 min-w-11 items-center justify-center rounded-[12px] border border-border text-text-3 hover:border-border-danger hover:bg-danger hover:text-solid-foreground disabled:cursor-not-allowed disabled:opacity-40" aria-label="Clear current order" title="Clear current order">
+                                        <button type="button" onClick={clearOrder} disabled={cart.length === 0} className={`${ORDER_SCREEN_BUTTON_CLASS} flex size-7 min-w-7 items-center justify-center px-0 border-border text-text-3 hover:border-border-danger hover:bg-danger hover:text-solid-foreground disabled:cursor-not-allowed disabled:opacity-40`} aria-label="Clear current order" title="Clear current order">
                                             <FaTrashCan className="size-4" />
                                         </button>
                                     </div>
@@ -1436,11 +1437,11 @@ const NewOrder = () => {
                                     </div>
                                 )}
                                 <div className="grid grid-cols-6 gap-2">
-                                    <button type="button" onClick={() => void completeOrder("saved")} disabled={actionInProgress || !orderType || (cart.length === 0 && !isEditingExistingOrder)} className={`col-span-2 min-h-11 rounded-[10px] px-2 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${primaryAction === "save" ? "bg-accent text-ink hover:bg-accent-hover" : "bg-surface-2 text-text-1 hover:bg-surface-3"}`}>Save</button>
-                                    <button type="button" onClick={() => void completeOrder("saved", orderType === "Delivery" ? deliveryPrintDestination : "cashier", "cashier")} disabled={actionInProgress || !canPrint || (cart.length === 0 && !isEditingExistingOrder)} className={`col-span-2 min-h-11 rounded-[10px] px-2 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${primaryAction === "bill" ? "bg-accent text-ink hover:bg-accent-hover" : "bg-surface-2 text-text-1 hover:bg-surface-3"}`}>Save &amp; Print Bill</button>
-                                    <button type="button" onClick={() => void completeOrder("kot")} disabled={actionInProgress || !orderType || (cart.length === 0 && !isEditingExistingOrder)} className="col-span-2 min-h-11 rounded-[10px] bg-surface-2 px-2 py-2 text-xs font-semibold text-text-1 transition-colors hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-40">KOT</button>
-                                    <button type="button" onClick={() => void completeOrder("kot", "kitchen")} disabled={actionInProgress || !canPrint || (cart.length === 0 && !isEditingExistingOrder)} className={`col-span-3 min-h-11 rounded-[10px] px-2 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${primaryAction === "kot" ? "bg-accent text-ink hover:bg-accent-hover" : "bg-surface-2 text-text-1 hover:bg-surface-3"}`}>KOT &amp; Print Kitchen Ticket</button>
-                                    <button type="button" onClick={holdCurrentOrder} disabled={actionInProgress || cart.length === 0} className="col-span-3 flex min-h-11 items-center justify-center gap-1 rounded-[10px] border border-border-strong px-2 py-2 text-xs font-semibold text-text-2 transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40">
+                                    <button type="button" onClick={() => void completeOrder("saved")} disabled={actionInProgress || !orderType || (cart.length === 0 && !isEditingExistingOrder)} className={`${ORDER_SCREEN_BUTTON_CLASS} col-span-2 transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${primaryAction === "save" ? "bg-accent text-ink hover:bg-accent-hover" : "bg-surface-2 text-text-1 hover:bg-surface-3"}`}>Save</button>
+                                    <button type="button" onClick={() => void completeOrder("saved", orderType === "Delivery" ? deliveryPrintDestination : "cashier", "cashier")} disabled={actionInProgress || !canPrint || (cart.length === 0 && !isEditingExistingOrder)} className={`${ORDER_SCREEN_BUTTON_CLASS} col-span-2 transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${primaryAction === "bill" ? "bg-accent text-ink hover:bg-accent-hover" : "bg-surface-2 text-text-1 hover:bg-surface-3"}`}>Save &amp; Print Bill</button>
+                                    <button type="button" onClick={() => void completeOrder("kot")} disabled={actionInProgress || !orderType || (cart.length === 0 && !isEditingExistingOrder)} className={`${ORDER_SCREEN_BUTTON_CLASS} col-span-2 bg-surface-2 text-text-1 transition-colors hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-40`}>KOT</button>
+                                    <button type="button" onClick={() => void completeOrder("kot", "kitchen")} disabled={actionInProgress || !canPrint || (cart.length === 0 && !isEditingExistingOrder)} aria-label="KOT & Print Kitchen Ticket" title="KOT & Print Kitchen Ticket" className={`${ORDER_SCREEN_BUTTON_CLASS} col-span-3 transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${primaryAction === "kot" ? "bg-accent text-ink hover:bg-accent-hover" : "bg-surface-2 text-text-1 hover:bg-surface-3"}`}>Print KOT</button>
+                                    <button type="button" onClick={holdCurrentOrder} disabled={actionInProgress || cart.length === 0} className={`${ORDER_SCREEN_BUTTON_CLASS} col-span-3 flex items-center justify-center gap-1 border-border-strong text-text-2 transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40`}>
                                         <FaClockRotateLeft className="size-3" />
                                         Hold order
                                     </button>

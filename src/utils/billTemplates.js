@@ -137,7 +137,7 @@ export const createBillTemplate = (overrides = {}) => {
 };
 
 export const defaultBillTemplates = [
-    createBillTemplate({ id: "classic", name: "Photo-style cashier bill", layout: "lassi-shop" }),
+    createBillTemplate({ id: "classic", name: "Full Bill", layout: "lassi-shop" }),
     createBillTemplate({
         id: "kitchen-compact",
         kotTemplateVersion: 3,
@@ -199,6 +199,9 @@ export const normalizeBillTemplate = (template, fallback = defaultBillTemplates[
         ? template.fssaiNumber
         : normalizeLegacyFssaiNumber(template?.fssaiText);
     const normalized = createBillTemplate({ ...fallback, ...(template || {}), fssaiNumber });
+    if (normalized.id === "classic" && normalized.name === "Photo-style cashier bill") {
+        normalized.name = "Full Bill";
+    }
     normalized.fssaiText = fssaiNumber ? `FSSAI: ${fssaiNumber}` : "";
     if (template?.id === "classic" && template.layout === "classic") {
         normalized.layout = "lassi-shop";
@@ -297,6 +300,14 @@ export const normalizeBillTemplates = (templates) => {
         cashierTemplate || normalizeBillTemplate(defaultBillTemplates[0]),
         kotTemplate || normalizeBillTemplate(defaultBillTemplates[1]),
     ];
+};
+
+export const normalizeBillTemplateSelection = (selectedIds = {}, templates = defaultBillTemplates) => {
+    const hasLayout = (id, layout) => templates.some((template) => template.id === id && template.layout === layout);
+    return {
+        cashier: hasLayout(selectedIds.cashier, "lassi-shop") ? selectedIds.cashier : "classic",
+        kitchen: hasLayout(selectedIds.kitchen, "kot") ? selectedIds.kitchen : "kitchen-compact",
+    };
 };
 
 export const readLocalBillTemplates = () => {
