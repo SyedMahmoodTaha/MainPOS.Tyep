@@ -126,5 +126,5 @@ jobs:
             }
           }
           if (-not $published) {
-            throw "The 2.4.0 GitHub release was not visible or could not be edited after publishing."
+            throw "The GitHub release was not visible or could not be edited after publishing."
           }

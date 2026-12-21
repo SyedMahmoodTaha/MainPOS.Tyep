@@ -410,7 +410,7 @@ const normalizeLegacyFssaiNumber = (value) => {
 const normalizePaddingMm = (value, fallback) => Math.min(10, Math.max(0, Number(value ?? fallback)));
 
 const defaultBillTemplates = [
-    { id: "classic", name: "Photo-style cashier bill", layout: "lassi-shop", paperWidth: 80, alignment: "center", horizontalPaddingMm: 4, leftPaddingMm: 4, rightPaddingMm: 4, topPaddingMm: 3, bottomPaddingMm: 8, businessName: "Lassi Shop", tagline: "Chill the Desi Way!", headerPhoneNumber: "9611648843", fssaiNumber: "", fssaiText: "", footerPhone: "9611648843", companyName: "Yusmira Enterprises", gstNumber: "", footerText: "Thank You & Visit Again", headerText: "", fields: defaultReceiptOptions },
+    { id: "classic", name: "Full Bill", layout: "lassi-shop", paperWidth: 80, alignment: "center", horizontalPaddingMm: 4, leftPaddingMm: 4, rightPaddingMm: 4, topPaddingMm: 3, bottomPaddingMm: 8, businessName: "Lassi Shop", tagline: "Chill the Desi Way!", headerPhoneNumber: "9611648843", fssaiNumber: "", fssaiText: "", footerPhone: "9611648843", companyName: "Yusmira Enterprises", gstNumber: "", footerText: "Thank You & Visit Again", headerText: "", fields: defaultReceiptOptions },
     { id: "kitchen-compact", kotTemplateVersion: 3, paperWidthVersion: 1, name: "Kitchen KOT 80mm", layout: "kot", paperWidth: 80, alignment: "center", dividerStyle: "dotted", fontFamily: "verdana", fontSize: 14, titleSize: 16, businessNameSize: 14, horizontalPaddingMm: 8, kotBottomFeedLines: 2, contentPadding: 12, rowSpacing: 4, cellPadding: 4, itemNameWidth: 54, quantityWidth: 16, thermalRightMargin: 3, totalSize: 17, businessName: "Lassi Shop", tagline: "", fssaiNumber: "", fssaiText: "", gstNumber: "", companyName: "", footerPhone: "", footerText: "", headerText: "", fields: { ...defaultReceiptOptions, logo: false, customerName: true, phone: false, address: false, deliveryCharges: false, parcelCharges: false, subtotal: false, itemPrice: false, total: false, discount: false, footer: false, dateTime: true, billNumber: true, billType: true, cashierName: false, tableNumber: true, businessName: true, tagline: false, fssai: false, gst: false, companyName: false, footerPhone: false }, fieldOrder: ["dateTime", "billNumber", "billType", "divider:kot-customer", "customerName", "tableNumber", "businessName", "divider:kot-items", "items", "divider:kot-notes", "note"], dividers: [{ id: "kot-customer", label: "" }, { id: "kot-items", label: "" }, { id: "kot-notes", label: "" }], fieldLabels: { dateTime: "", billNumber: "KOT -", billType: "", customerName: "Name", businessName: "Biller", tableNumber: "Table No", item: "Item", quantity: "Qty.", note: "Customer Notes" } },
 ];
 
@@ -461,6 +461,9 @@ const normalizeBillTemplates = (value) => {
             paperWidthVersion: 1,
             fields: normalizeReceiptOptions(saved.fields),
         };
+        if (normalized.id === "classic" && normalized.name === "Photo-style cashier bill") {
+            normalized.name = "Full Bill";
+        }
         normalized.fssaiNumber = typeof saved.fssaiNumber === "string"
             ? saved.fssaiNumber
             : normalizeLegacyFssaiNumber(saved.fssaiText);
@@ -599,7 +602,7 @@ const saveWindowsPrintProof = (destination, image) => {
     for (const oldProof of savedProofs.slice(20)) fs.unlinkSync(path.join(directory, oldProof));
 };
 
-const renderCashierHtmlToEscPos = async (html, paperWidth, pageWidthMm, hasBottomFeedSpace, captureName = "", includeFinish = true, dotsPerLine, printDarkness = 50) => {
+const renderReceiptHtmlToEscPos = async (html, paperWidth, pageWidthMm, hasBottomFeedSpace, captureName = "", includeFinish = true, dotsPerLine, printDarkness = 50) => {
     const rollWidth = Number(paperWidth) === 58 ? 58 : 80;
     const printerWidth = normalizeDotsPerLine(dotsPerLine, rollWidth === 58 ? 384 : 576);
     if (rollWidth === 58 && printerWidth !== 384) {
@@ -807,7 +810,7 @@ const writePrinterSettings = (settings) => {
 
 const KOT_CHARACTERS_PER_LINE = 48;
 
-const createEscPosReceipt = (order, destination, template, logoDarkness) => {
+const _legacyCreateEscPosReceipt = (order, destination, template, logoDarkness) => {
     const isKotTemplate = template?.layout === "kot";
     const paperColumns = isKotTemplate && template?.paperWidth !== 58
         ? KOT_CHARACTERS_PER_LINE
@@ -1616,21 +1619,22 @@ const printOrder = async (event, payload = {}) => {
     const templateId = savedSettings.selectedBillTemplateIds?.[layoutDestination] || savedSettings.selectedBillTemplateId;
     const selectedTemplate = savedSettings.billTemplates.find((template) => template.id === templateId) || savedSettings.billTemplates[0];
     const usesCashierReceiptLayout = layoutDestination === "cashier" && selectedTemplate.layout === "lassi-shop";
+    const rollWidth = Number(paperWidth || selectedTemplate.paperWidth) === 58 ? 58 : 80;
+    const pageWidthMm = usesCashierReceiptLayout && rollWidth !== 58 ? 79 : rollWidth;
+    const hasBottomFeedSpace = !order?.transferInfo && order?.kotAction !== "cancel-items";
 
     if (networkPrinter) {
         if (!networkPrinter.host) throw new Error(`No ${destination} printer IP configured.`);
-        const receiptBytes = layoutDestination === "cashier"
-            ? await renderCashierHtmlToEscPos(
-                printHtml,
-                paperWidth || selectedTemplate.paperWidth,
-                usesCashierReceiptLayout && Number(paperWidth || selectedTemplate.paperWidth) !== 58 ? 79 : Number(paperWidth || selectedTemplate.paperWidth),
-                usesCashierReceiptLayout,
-                `${layoutDestination}-ethernet`,
-                true,
-                savedSettings.dotsPerLine?.[destination],
-                savedSettings.printDarkness,
-            )
-            : createEscPosReceipt(order, destination, selectedTemplate, savedSettings.logoDarkness);
+        const receiptBytes = await renderReceiptHtmlToEscPos(
+            printHtml,
+            rollWidth,
+            pageWidthMm,
+            hasBottomFeedSpace,
+            `${layoutDestination}-ethernet`,
+            true,
+            savedSettings.dotsPerLine?.[destination],
+            savedSettings.printDarkness,
+        );
         return sendToNetworkPrinter(networkPrinter, receiptBytes);
     }
 
@@ -1642,24 +1646,17 @@ const printOrder = async (event, payload = {}) => {
     if (savedSettings.printMethod !== "windows") {
         try {
             let receiptBytes;
-            if (layoutDestination === "cashier") {
-                const rasterBytes = await renderCashierHtmlToEscPos(
-                    printHtml,
-                    paperWidth || selectedTemplate.paperWidth,
-                    usesCashierReceiptLayout && Number(paperWidth || selectedTemplate.paperWidth) !== 58 ? 79 : Number(paperWidth || selectedTemplate.paperWidth),
-                    usesCashierReceiptLayout,
-                    `${layoutDestination}-direct`,
-                    false,
-                    savedSettings.dotsPerLine?.[destination],
-                    savedSettings.printDarkness,
-                );
-                receiptBytes = appendRawPrintFinish(rasterBytes.subarray(2));
-            } else {
-                const textBytes = createEscPosReceipt(order, destination, selectedTemplate, savedSettings.logoDarkness);
-                const cutIndex = textBytes.lastIndexOf(Buffer.from([0x1d, 0x56, 0x00]));
-                const coreBytes = cutIndex >= 0 ? textBytes.subarray(2, cutIndex) : textBytes.subarray(2);
-                receiptBytes = appendRawPrintFinish(coreBytes);
-            }
+            const rasterBytes = await renderReceiptHtmlToEscPos(
+                printHtml,
+                rollWidth,
+                pageWidthMm,
+                hasBottomFeedSpace,
+                `${layoutDestination}-direct`,
+                false,
+                savedSettings.dotsPerLine?.[destination],
+                savedSettings.printDarkness,
+            );
+            receiptBytes = appendRawPrintFinish(rasterBytes.subarray(2));
             appendPrinterLog(`DIRECT printer="${deviceName}" destination=${layoutDestination} bytes=${receiptBytes.length} status=writing`);
             const result = await sendRawToWindowsPrinter(deviceName, receiptBytes);
             appendPrinterLog(`DIRECT printer="${deviceName}" destination=${layoutDestination} bytes=${receiptBytes.length} status=success`);

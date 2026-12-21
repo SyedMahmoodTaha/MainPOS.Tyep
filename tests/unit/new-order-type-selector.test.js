@@ -15,4 +15,10 @@ describe("New Order type selector", () => {
         expect(selector).not.toContain("<select");
         expect(source).not.toContain('aria-label="Parcel or takeaway"');
     });
+
+    it("shares the compact control sizing between order types and cart actions", () => {
+        expect(source).toContain('const ORDER_SCREEN_BUTTON_CLASS = "min-h-11 rounded-[12px] border px-2 text-center text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus";');
+        expect(source).toContain("className={`${ORDER_SCREEN_BUTTON_CLASS} ${orderType === type");
+        expect(source).toContain("className={`${ORDER_SCREEN_BUTTON_CLASS} col-span-1");
+    });
 });

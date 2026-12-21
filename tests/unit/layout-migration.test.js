@@ -5,6 +5,7 @@ import {
   defaultBillTemplates,
   normalizeBillTemplate,
   normalizeBillTemplates,
+  normalizeBillTemplateSelection,
   readLocalBillTemplates,
   saveLocalBillTemplates,
 } from "../../src/utils/billTemplates.js";
@@ -64,6 +65,30 @@ describe("two-layout migration", () => {
       ].map((key) => [key, true])),
       dividers: [],
       customElements: [],
+    });
+  });
+
+  it("renames the built-in cashier layout without changing its saved ID or custom name", () => {
+    const [renamedDefault] = normalizeBillTemplates([
+      { id: "classic", name: "Photo-style cashier bill", layout: "lassi-shop" },
+    ]);
+    const [customName] = normalizeBillTemplates([
+      { id: "classic", name: "My custom bill", layout: "lassi-shop" },
+    ]);
+
+    expect(renamedDefault).toMatchObject({ id: "classic", name: "Full Bill" });
+    expect(customName).toMatchObject({ id: "classic", name: "My custom bill" });
+  });
+
+  it("keeps the saved cashier and KOT selections independent", () => {
+    const templates = normalizeBillTemplates(defaultBillTemplates);
+
+    expect(normalizeBillTemplateSelection({
+      cashier: "classic",
+      kitchen: "kitchen-compact",
+    }, templates)).toEqual({
+      cashier: "classic",
+      kitchen: "kitchen-compact",
     });
   });
 
