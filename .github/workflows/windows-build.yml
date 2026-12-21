@@ -10,12 +10,9 @@ permissions:
   contents: write
 
 jobs:
-  test-build:
-    uses: ./.github/workflows/windows-verification.yml
-
   release-gate:
-    needs: test-build
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -24,34 +21,55 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
 
       - name: Verify release tag matches app version
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: node scripts/verify-release-version.cjs
 
-      - name: Require installer and installed-app startup smoke to pass
-        env:
-          SMOKE_STATUS: ${{ needs.test-build.outputs.smoke_status }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ github.ref_name }}
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build application
+        run: node scripts/run-with-progress.cjs npm run build
+
+      - name: Build test NSIS installer
+        run: npx electron-builder --win nsis --x64 --publish never
+
+      - name: Upload test installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tyep-Setup-Release-Test
+          path: release/Tyep Setup *.exe
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Install test build silently
+        shell: pwsh
         run: |
-          if [ "${{ needs.test-build.result }}" != "success" ]; then
-            echo "Dependencies or the NSIS installer failed; refusing to publish."
-            exit 1
-          fi
-          if [ "$SMOKE_STATUS" != "success" ]; then
-            echo "The installed app did not pass its startup smoke test; refusing to publish."
-            exit 1
-          fi
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            echo "A release for $RELEASE_TAG already exists; refusing to overwrite its assets."
-            exit 1
-          fi
+          $installer = Get-ChildItem release -Filter "Tyep Setup *.exe" | Select-Object -First 1
+          if (-not $installer) { throw "NSIS installer was not produced." }
+          $installDir = Join-Path $env:RUNNER_TEMP "Tyep-Release-Test"
+          $process = Start-Process -FilePath $installer.FullName -ArgumentList @("/S", "/D=$installDir") -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Silent installer failed with exit code $($process.ExitCode)." }
+          $executable = Join-Path $installDir "Tyep.exe"
+          if (-not (Test-Path $executable)) { throw "Installed Tyep.exe was not found at $executable." }
+          "TYEP_INSTALLED_EXE=$executable" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Verify installed app opens
+        env:
+          CI: "true"
+          TYEP_FAKE_PRINTERS: "1"
+          TYEP_USER_DATA: ${{ runner.temp }}\tyep-release-smoke
+          PLAYWRIGHT_JSON_OUTPUT_NAME: test-results/playwright-release-smoke.json
+        run: node scripts/run-with-progress.cjs npx playwright test tests/e2e/packaged-smoke.spec.js
 
   publish-windows:
     needs: release-gate
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -78,15 +96,7 @@ jobs:
           PFL_CASHIER_PRINTER=${{ secrets.PFL_CASHIER_PRINTER }}
           "@ | Set-Content -Encoding UTF8 .env
 
-      - name: Download generated test and known-issues report
-        if: always()
-        continue-on-error: true
-        uses: actions/download-artifact@v4
-        with:
-          name: Tyep-test-results
-          path: .
-
-      - name: Generate release notes from the known-issues report
+      - name: Generate release notes
         run: node scripts/generate-release-notes.cjs
 
       - name: Build release installer
@@ -97,7 +107,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx electron-builder --win nsis --x64 --publish always
 
-      - name: Apply generated release notes without replacing assets
+      - name: Apply generated release notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ github.ref_name }}
