@@ -1,8 +1,7 @@
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { FaArrowLeft, FaChevronDown, FaChevronUp, FaClockRotateLeft, FaTrashCan } from "react-icons/fa6";
+import { FaArrowLeft, FaBagShopping, FaChevronDown, FaChevronUp, FaClockRotateLeft, FaTrashCan } from "react-icons/fa6";
 import { FaRegStickyNote } from "react-icons/fa";
-import { MdOutlineTableBar } from "react-icons/md";
-import { FaShoppingCart } from "react-icons/fa";
+import { MdDeliveryDining, MdOutlineTableBar } from "react-icons/md";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import MenuItemCard from "../components/orders/MenuItemCard";
 import CurrentOrderItems from "../components/orders/CurrentOrderItems";
@@ -26,7 +25,7 @@ import {
 import { measureNextPaint } from "../utils/devPerfProbe";
 import { getInteractionOrigin, notifyUser, showUndoToast } from "../utils/interactions";
 const orderCharges = { Parcel: "", Takeaway: "", Delivery: "" };
-const ORDER_SCREEN_BUTTON_CLASS = "h-7 min-h-7 whitespace-nowrap rounded-[8px] border px-1.5 py-0 text-center text-[12px] leading-4 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus";
+const ORDER_SCREEN_BUTTON_CLASS = "h-7 min-h-7 whitespace-nowrap rounded-[6px] border px-1.5 py-0 text-center text-[12px] leading-4 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus";
 
 const formatCurrency = (amount) => new Intl.NumberFormat("en-IN", {
     style: "currency",
@@ -108,6 +107,7 @@ const getOrderDetailsForType = (type, details = {}) => Object.fromEntries(
         .map(({ name }) => [name, name === "phone" ? normalizeCustomerPhone(details[name]) : details[name]])
         .filter(([, value]) => value !== undefined && value !== null && value !== ""),
 );
+const normalizeBillingOrderType = (type) => type === "Takeaway" ? "Parcel" : type;
 
 const getCartProductId = (item) => {
     if (item.productId !== undefined && item.productId !== null) return String(item.productId);
@@ -379,10 +379,13 @@ const NewOrder = () => {
             setIsEditingExistingOrder(true);
             originalCartRef.current = existingOrder.cart.map((item) => ({ ...item }));
             setCart(existingOrder.cart);
-            const existingOrderType = existingOrder.orderType === "Unassigned" ? "" : existingOrder.orderType;
+            const existingOrderType = normalizeBillingOrderType(existingOrder.orderType === "Unassigned" ? "" : existingOrder.orderType);
             setOrderType(existingOrderType);
             setOrderDetails(getOrderDetailsForType(existingOrderType, existingOrder.orderDetails || {}));
-            setCharges(existingOrder.charges || orderCharges);
+            const existingCharges = existingOrder.charges || orderCharges;
+            setCharges(existingOrder.orderType === "Takeaway"
+                ? { ...existingCharges, Parcel: existingCharges.Takeaway ?? existingCharges.Parcel ?? "" }
+                : existingCharges);
             setPrepaidCash(existingOrder.deliveryPayment?.prepaidCashPaise
                 ? (existingOrder.deliveryPayment.prepaidCashPaise / 100).toFixed(2)
                 : "");
@@ -579,13 +582,8 @@ const NewOrder = () => {
         }
         setOrderDetails(getOrderDetailsForType(type, orderDetails));
         setCharges(orderCharges);
-        setDetailsOpen(false);
+        setDetailsOpen(Boolean(type));
         setSummaryOpen(false);
-    };
-
-    const toggleOrderType = (type) => {
-        const isSameType = orderType === type || (type === "Parcel" && orderType === "Takeaway");
-        changeOrderType(isSameType ? "" : type);
     };
 
     const holdCurrentOrder = () => {
@@ -630,7 +628,9 @@ const NewOrder = () => {
         setOrderType(heldOrder.orderType);
         setOrderDetails(heldOrder.orderDetails);
         setOrderNote(heldOrder.orderNote || "");
-        setCharges(heldOrder.charges);
+        setCharges(heldOrder.orderType === "Takeaway"
+            ? { ...heldOrder.charges, Parcel: heldOrder.charges.Takeaway ?? heldOrder.charges.Parcel ?? "" }
+            : heldOrder.charges);
         setPrepaidCash(heldOrder.prepaidCash || "");
         setPrepaidOnline(heldOrder.prepaidOnline || "");
         setPaymentStatus(heldOrder.paymentStatus || "due");
@@ -751,7 +751,8 @@ const NewOrder = () => {
             };
         });
         setCart(importedItems);
-        setOrderType(order.orderType);
+        const orderTypeForBill = normalizeBillingOrderType(order.orderType);
+        setOrderType(orderTypeForBill);
         setOrderTypeError("");
         setOrderDetails({
             ...order.orderDetails,
@@ -760,7 +761,7 @@ const NewOrder = () => {
         setOrderNote("");
         setCharges(orderCharges);
         setPaymentStatus("due");
-        setDetailsOpen(order.orderType === "Delivery");
+        setDetailsOpen(Boolean(orderTypeForBill));
         setSummaryOpen(false);
         setPastePreviewOpen(false);
 
@@ -1189,144 +1190,113 @@ const NewOrder = () => {
                     </section>
 
                     <div className="flex min-h-0 flex-col gap-4 overflow-hidden">
-                        <section className="pos-panel p-2">
-                            <div role="group" aria-label="Order type" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                                {["Table", "Parcel", "Takeaway", "Delivery"].map((type) => (
-                                    <button
-                                        key={type}
-                                        type="button"
-                                        aria-pressed={orderType === type}
-                                        onClick={() => {
-                                            if (orderType === type) toggleOrderType(type);
-                                            else changeOrderType(type);
-                                        }}
-                                        className={`${ORDER_SCREEN_BUTTON_CLASS} ${orderType === type
-                                            ? "border-border-accent bg-accent text-ink"
-                                            : "border-border bg-surface-0 text-text-2 hover:bg-surface-2 hover:text-text-1"}`}
-                                    >
-                                        {type}
-                                    </button>
-                                ))}
-                            </div>
-                        </section>
-                        {orderType === "Table" && (
-                            <section className="pos-panel p-4">
-                                <h2 className="text-lg font-semibold">Table details</h2>
-                                <label htmlFor="order-table-number" className="grid gap-2 text-sm font-medium text-text-2">
-                                    Table number
-                                    <input
-                                        id="order-table-number"
-                                        name="tableNumber"
-                                        value={orderDetails.tableNumber || ""}
-                                        onChange={handleTableNumberChange}
-                                        placeholder="For example, R1 or L2"
-                                        className="min-h-11 w-full rounded-[12px] border border-border bg-surface-0 px-3 text-sm text-text-1 outline-none placeholder:text-subtle focus:border-border-accent focus-visible:ring-2 focus-visible:ring-focus"
-                                    />
-                                </label>
-                            </section>
-                        )}
                         {(orderTypeError || (cart.length > 0 && !orderType)) && (
                             <p className="rounded-[12px] border border-border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger" role="alert">
                                 {orderTypeError || "Select an order type to enable Save and KOT."}
                             </p>
                         )}
-                        {orderType && orderType !== "Table" && (
-                            <section
-                                className={`order-details-panel pos-panel flex-none overflow-hidden p-4 transition-[opacity,transform] duration-200 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] ${detailsOpen ? "max-h-96 translate-y-0 opacity-100" : "max-h-20 translate-y-0 opacity-100"}`}
-                                onClick={(event) => {
-                                    if (!event.target.closest?.("input, textarea, select, button")) {
-                                        setDetailsOpen((isOpen) => !isOpen);
-                                    }
-                                }}
-                            >
-                                <div className="flex items-center justify-between">
-                                    <h2 className="text-lg font-semibold">
-                                        {orderType === "Table" ? "Table details" : `${orderType} details`}
-                                    </h2>
-                                    <button
-                                        type="button"
-                                        onClick={(event) => {
-                                            event.stopPropagation();
-                                            setDetailsOpen((isOpen) => !isOpen);
-                                        }}
-                                        aria-expanded={detailsOpen}
-                                        aria-label={detailsOpen ? "Collapse order details" : "Expand order details"}
-                                        title={detailsOpen ? "Collapse order details" : "Expand order details"}
-                                        className="flex min-h-11 min-w-11 items-center justify-center rounded-full text-text-3 hover:bg-surface-2 hover:text-text-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                                    >
-                                        {detailsOpen ? <FaChevronUp className="size-3" /> : <FaChevronDown className="size-3" />}
-                                    </button>
-                                </div>
-                                <div className={`grid gap-3 transition-[opacity,transform] duration-200 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] ${detailsOpen ? "mt-3 translate-y-0 opacity-100" : "pointer-events-none mt-0 -translate-y-2 opacity-0"}`}>
-                                    {currentOrderFields.map((field) => (
-                                        <label key={field.name} className="grid gap-1 text-sm font-medium text-text-3">
-                                            {field.label}
-                                            {field.multiline ? (
-                                                <textarea
-                                                    name={field.name}
-                                                    value={orderDetails[field.name] || ""}
-                                                    onChange={handleDetailChange}
-                                                    placeholder={field.placeholder}
-                                                    rows="2"
-                                                    className="order-details-field resize-none rounded-[12px] border border-border bg-surface-0 px-3 py-2 text-text-1 outline-none transition-colors placeholder:text-subtle focus:border-border-accent"
-                                                />
-                                            ) : (
-                                                    <input
-                                                    name={field.name}
-                                                        type={field.name === "phone" ? "tel" : "text"}
-                                                        inputMode={field.name === "phone" ? "numeric" : undefined}
-                                                        maxLength={field.name === "phone" ? 10 : undefined}
-                                                    value={orderDetails[field.name] || ""}
-                                                        onChange={field.name === "phone" ? handlePhoneChange : handleDetailChange}
-                                                    placeholder={field.placeholder}
-                                                    className="order-details-field rounded-[12px] border border-border bg-surface-0 px-3 py-2 text-text-1 outline-none transition-colors placeholder:text-subtle"
-                                                />
-                                            )}
-                                            {field.name === "phone" && customerLookupMessage && (
-                                                <span className="text-xs font-normal text-text-3" aria-live="polite">
-                                                    {customerLookupMessage}
-                                                </span>
-                                            )}
-                                        </label>
+
+                        <aside ref={orderListRef} className="pos-panel relative flex min-h-0 flex-1 flex-col overflow-y-auto p-5">
+                            <div className="flex shrink-0 items-center border-b border-border pb-3">
+                                <div role="group" aria-label="Order type" className="flex shrink-0 gap-px overflow-hidden rounded-[6px] border border-border bg-border">
+                                    {[
+                                        { type: "Table", Icon: MdOutlineTableBar },
+                                        { type: "Parcel", Icon: FaBagShopping },
+                                        { type: "Delivery", Icon: MdDeliveryDining },
+                                    ].map(({ type, Icon }) => (
+                                        <button
+                                            key={type}
+                                            type="button"
+                                            aria-pressed={orderType === type}
+                                            aria-label={`${type} order`}
+                                            title={type}
+                                            onClick={() => {
+                                                if (orderType === type) setDetailsOpen((isOpen) => !isOpen);
+                                                else changeOrderType(type);
+                                            }}
+                                            className={`flex size-11 min-h-11 min-w-11 shrink-0 aspect-square items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${orderType === type
+                                                ? "border-border-accent bg-accent text-ink"
+                                                : "bg-surface-0 text-text-2 hover:bg-surface-2 hover:text-text-1"}`}
+                                        >
+                                            <Icon className="size-5" aria-hidden="true" />
+                                        </button>
                                     ))}
                                 </div>
-                        </section>
-                        )}
-
-                        <aside className="pos-panel flex min-h-0 flex-1 flex-col overflow-hidden p-5">
-                            <div className="flex items-center justify-between border-b border-border pb-4">
-                                <div className="flex items-center gap-3">
-                                    <FaShoppingCart className="text-text-2" />
-                                    <div>
-                                        <h2 className="text-xl font-semibold">Current Order</h2>
-                                        {isEditingExistingOrder && <p className="text-xs text-text-3">KOT {existingKotNumber || "-"}</p>}
-                                    </div>
-                                </div>
-                                <div className="text-right">
-                                    <div className="flex items-center gap-2">
-                                        <button type="button" onClick={openOrderNote} className={`${ORDER_SCREEN_BUTTON_CLASS} flex size-7 min-w-7 items-center justify-center px-0 ${orderNote ? "border-border-accent bg-accent text-ink" : "border-border text-text-3 hover:bg-surface-2 hover:text-text-1"}`} aria-label="Add order note" title="Add order note">
-                                            <FaRegStickyNote className="size-4" />
-                                        </button>
-                                        <button
-                                            type="button"
-                                            role="switch"
-                                            aria-checked={paymentStatus === "paid"}
-                                            aria-label={`Payment status: ${paymentStatus === "paid" ? "Paid" : "Due"}`}
-                                            title={`Payment status: ${paymentStatus === "paid" ? "Paid" : "Due"}`}
-                                            onClick={() => setPaymentStatus((currentStatus) => currentStatus === "paid" ? "due" : "paid")}
-                                            className={`${ORDER_SCREEN_BUTTON_CLASS} flex size-7 items-center justify-center border-0 px-0 font-bold text-solid-foreground ${paymentStatus === "paid" ? "bg-success hover:bg-success" : "bg-danger hover:bg-danger"}`}
-                                        >
-                                            {paymentStatus === "paid" ? "Paid" : "Due"}
-                                        </button>
-                                        <button type="button" onClick={clearOrder} disabled={cart.length === 0} className={`${ORDER_SCREEN_BUTTON_CLASS} flex size-7 min-w-7 items-center justify-center px-0 border-border text-text-3 hover:border-border-danger hover:bg-danger hover:text-solid-foreground disabled:cursor-not-allowed disabled:opacity-40`} aria-label="Clear current order" title="Clear current order">
-                                            <FaTrashCan className="size-4" />
-                                        </button>
-                                    </div>
+                                <div className="min-w-0 flex-1" aria-hidden="true" />
+                                <button type="button" onClick={openOrderNote} className={`flex size-11 min-h-11 min-w-11 shrink-0 items-center justify-center rounded-[6px] border ${orderNote ? "border-border-accent bg-accent text-ink" : "border-border text-text-3 hover:bg-surface-2 hover:text-text-1"}`} aria-label="Add order note" title="Add order note">
+                                    <FaRegStickyNote className="size-4" />
+                                </button>
+                                <div className="w-[20%] shrink-0" aria-hidden="true" />
+                                <div role="group" aria-label="Payment and order controls" className="flex shrink-0 gap-[5px] overflow-hidden rounded-[6px] border border-border bg-border">
+                                    <button
+                                        type="button"
+                                        role="switch"
+                                        aria-checked={paymentStatus === "paid"}
+                                        aria-label={`Payment status: ${paymentStatus === "paid" ? "Paid" : "Due"}`}
+                                        title={`Payment status: ${paymentStatus === "paid" ? "Paid" : "Due"}`}
+                                        onClick={() => setPaymentStatus((currentStatus) => currentStatus === "paid" ? "due" : "paid")}
+                                        className={`flex size-11 min-h-11 min-w-11 items-center justify-center text-[10px] font-bold text-solid-foreground ${paymentStatus === "paid" ? "bg-success hover:bg-success" : "bg-danger hover:bg-danger"}`}
+                                    >
+                                        {paymentStatus === "paid" ? "Paid" : "Due"}
+                                    </button>
+                                    <button type="button" onClick={clearOrder} disabled={cart.length === 0} className="flex size-11 min-h-11 min-w-11 items-center justify-center text-text-3 hover:border-border-danger hover:bg-danger hover:text-solid-foreground disabled:cursor-not-allowed disabled:opacity-40" aria-label="Clear current order" title="Clear current order">
+                                        <FaTrashCan className="size-4" />
+                                    </button>
                                 </div>
                             </div>
 
+                            {orderType && detailsOpen && (
+                                <section className="absolute left-4 right-4 top-[4.5rem] z-20 rounded-[12px] border border-border bg-surface-1 p-3 shadow-xl" aria-label={`${orderType} details`}>
+                                    <div className="mb-2 flex items-center justify-between">
+                                        <div>
+                                            <h2 className="text-sm font-semibold">{orderType} details</h2>
+                                            {isEditingExistingOrder && <p className="text-[10px] text-text-3">KOT {existingKotNumber || "-"}</p>}
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setDetailsOpen(false)}
+                                            aria-label={`Close ${orderType} details`}
+                                            className="flex size-6 min-h-6 min-w-6 items-center justify-center rounded-[6px] text-text-3 hover:bg-surface-2 hover:text-text-1"
+                                        >
+                                            <FaChevronUp className="size-3" />
+                                        </button>
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-2">
+                                        {currentOrderFields.map((field) => (
+                                            <label key={field.name} className={`grid min-w-0 gap-1 text-xs font-medium text-text-3 ${field.multiline ? "col-span-2" : ""}`}>
+                                                {field.label}
+                                                {field.multiline ? (
+                                                    <textarea
+                                                        name={field.name}
+                                                        value={orderDetails[field.name] || ""}
+                                                        onChange={handleDetailChange}
+                                                        placeholder={field.placeholder}
+                                                        rows="2"
+                                                        className="resize-none rounded-[8px] border border-border bg-surface-0 px-2 py-1.5 text-sm text-text-1 outline-none placeholder:text-subtle focus:border-border-accent"
+                                                    />
+                                                ) : (
+                                                    <input
+                                                        name={field.name}
+                                                        type={field.name === "phone" ? "tel" : "text"}
+                                                        inputMode={field.name === "phone" ? "numeric" : undefined}
+                                                        maxLength={field.name === "phone" ? 10 : undefined}
+                                                        value={orderDetails[field.name] || ""}
+                                                        onChange={field.name === "phone" ? handlePhoneChange : handleDetailChange}
+                                                        placeholder={field.placeholder}
+                                                        className="h-8 min-w-0 rounded-[8px] border border-border bg-surface-0 px-2 text-sm text-text-1 outline-none placeholder:text-subtle focus:border-border-accent"
+                                                    />
+                                                )}
+                                                {field.name === "phone" && customerLookupMessage && (
+                                                    <span className="text-[10px] font-normal text-text-3" aria-live="polite">{customerLookupMessage}</span>
+                                                )}
+                                            </label>
+                                        ))}
+                                    </div>
+                                </section>
+                            )}
+
                             {pasteWaitingForBill && (
-                                <div className="flex flex-wrap items-center justify-between gap-2 py-3" role="status">
+                                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 py-3" role="status">
                                     <span className="text-sm text-text-3">Order {pasteOrderIndex} added. Finish its bill before Order {pasteOrderIndex + 1} of {pasteOrders.length}.</span>
                                     <button type="button" onClick={cancelPasteOrders} className="min-h-11 rounded-[8px] px-2 text-sm text-danger-text underline">
                                         Cancel remaining
@@ -1339,7 +1309,6 @@ const NewOrder = () => {
                                 isEditingExistingOrder={isEditingExistingOrder}
                                 orderType={orderType}
                                 kotPrintHistory={kotPrintHistory}
-                                orderListRef={orderListRef}
                                 formatCurrency={formatCurrency}
                                 onOpenItemNote={openItemNote}
                                 onRemoveOne={removeOneItem}
@@ -1356,7 +1325,7 @@ const NewOrder = () => {
                                 }}
                             />
 
-                            <div className="border-t border-border pt-2">
+                            <div className="shrink-0 border-t border-border pt-2">
                                 {(orderType === "Parcel" || orderType === "Takeaway" || orderType === "Delivery") && (
                                 <>
                                 <button

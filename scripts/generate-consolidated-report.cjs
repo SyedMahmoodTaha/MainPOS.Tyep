@@ -255,6 +255,11 @@ ${rowsTable}
 |---|---|---|---|---|
 ${impactRows}
 
+## Known user-visible problems
+
+- At 100% Windows display scaling, printed bills can be oversized; print size can also vary between computers with different scaling.
+- The current KOT print layout does not match the preview. Both printing issues remain for a follow-up fix and are not included in 2.4.2.
+
 ## Not done yet
 
 - Structured \`{ ok: false, error, code }\` results and consistent logging are not implemented in every IPC handler or host/client endpoint; established data APIs remain unchanged.

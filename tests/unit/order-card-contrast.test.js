@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 const css = readFileSync(new URL("../../src/index.css", import.meta.url), "utf8");
 const ordersSource = readFileSync(new URL("../../src/pages/Orders.jsx", import.meta.url), "utf8");
+const tablesSource = readFileSync(new URL("../../src/pages/Tables.jsx", import.meta.url), "utf8");
 
 const themeVariables = (selector) => {
     const block = css.match(new RegExp(`${selector}\\s*\\{([^}]+)\\}`))?.[1] || "";
@@ -28,12 +29,20 @@ const compositeBlack = (background, opacity) => `#${background.slice(1).match(/.
 
 describe("saved order card contrast", () => {
     it("uses only the requested yellow and black on KOT cards", () => {
-        expect(ordersSource).toContain('"bg-[#fbf52b] text-black" : "bg-accent text-ink"');
+        expect(ordersSource).toContain('"bg-[#fff59d] text-black hover:bg-[#fff176]" : "bg-accent text-ink hover:bg-accent-hover"');
         expect(ordersSource).toContain('"bg-black/10 text-black"');
-        expect(contrastRatio("#000000", "#fbf52b")).toBeGreaterThanOrEqual(4.5);
-        expect(contrastRatio("#000000", compositeBlack("#fbf52b", 0.1))).toBeGreaterThanOrEqual(4.5);
-        expect(contrastRatio("#000000", compositeBlack("#fbf52b", 0.2))).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio("#000000", "#fff59d")).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio("#000000", compositeBlack("#fff59d", 0.1))).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio("#000000", compositeBlack("#fff59d", 0.2))).toBeGreaterThanOrEqual(4.5);
         expect(ordersSource).not.toContain("disabled:opacity-50");
+        expect(ordersSource).toContain("hover:-translate-y-0.5 hover:shadow-lg");
+    });
+
+    it("keeps occupied table cards light and their action buttons aligned", () => {
+        expect(tablesSource).toContain('isOccupied ? "bg-[#fff59d] text-black hover:bg-[#fff176]"');
+        expect(tablesSource).toContain('className="absolute bottom-2 left-1/2 z-10 flex h-9');
+        expect(tablesSource).toContain('className="flex h-9 min-h-9 w-20 min-w-20 flex-none items-center justify-center whitespace-nowrap text-xs font-semibold');
+        expect(tablesSource).not.toContain("translate-y-1/2");
     });
 
     it.each([

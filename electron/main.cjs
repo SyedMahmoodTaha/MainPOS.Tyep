@@ -1581,6 +1581,11 @@ const createWindow = () => {
     });
 
     window.setMenuBarVisibility(false);
+    window.webContents.on("before-input-event", (event, input) => {
+        if (process.platform !== "win32" || input.type !== "keyDown" || input.key !== "F11" || input.isAutoRepeat) return;
+        event.preventDefault();
+        window.setFullScreen(!window.isFullScreen());
+    });
     window.webContents.session.setSpellCheckerEnabled(false);
     posWindow = window;
     window.on("closed", () => {

@@ -3,13 +3,10 @@ import { describe, expect, it } from "vitest";
 
 const source = readFileSync(new URL("../../src/pages/NewOrder.jsx", import.meta.url), "utf8");
 
-describe("New Order detail headings", () => {
-    it("keeps the collapsed detail title vertically centered without changing its left alignment", () => {
-        const collapsedClasses = source.match(/\$\{detailsOpen \? "max-h-96 translate-y-0 opacity-100" : "([^"]+)"\}/)?.[1];
-
-        expect(collapsedClasses).toContain("max-h-20");
-        expect(source).toContain('className="flex items-center justify-between"');
-        expect(source).not.toContain("grid-cols-[44px_minmax(0,1fr)_44px]");
-        expect(source).not.toContain('text-center text-lg font-semibold">Table details');
+describe("New Order details dropdown", () => {
+    it("keeps type-specific fields in an overlay within the cart", () => {
+        expect(source).toContain('className="absolute left-4 right-4 top-[4.5rem] z-20 rounded-[12px] border border-border bg-surface-1 p-3 shadow-xl"');
+        expect(source).toContain('aria-label={`${orderType} details`}');
+        expect(source).not.toContain("order-details-panel");
     });
 });

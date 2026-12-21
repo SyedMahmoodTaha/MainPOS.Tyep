@@ -11,23 +11,27 @@ if (!fs.existsSync(knownIssuesPath)) {
 const knownIssues = fs.readFileSync(knownIssuesPath, "utf8");
 const failureCount = knownIssues.match(/\*\*Failing test count:\*\*\s*(\d+)/)?.[1] || "unknown";
 const failureSection = knownIssues.match(/## Failed tests and user-visible impact\n([\s\S]*?)(?=\n## |\s*$)/)?.[1]?.trim();
+const knownUserIssues = knownIssues.match(/## Known user-visible problems\n([\s\S]*?)(?=\n## |\s*$)/)?.[1]?.trim()
+  || "No additional known printing problems were recorded.";
 const visibleIssues = failureSection && !failureSection.includes("| None recorded |")
   ? failureSection.split(/\r?\n/).filter((line) => line.startsWith("|")).join("\n")
   : `No failed test was recorded. Skipped and incomplete areas are documented in KNOWN-ISSUES.md.`;
 
 const notes = `## What's new in ${version}
 
-- The order screen gives more room to products and uses consistent compact action buttons.
-- KOT preview and thermal printing now share the same 79/80 mm HTML layout, including fonts, spacing and item notes.
-- Customer bill and KOT preferences are separated; saved choices remain in place, and “Photo Style” is now “Full Bill”.
+- Order entry has compact, consistent cart controls and a scrollable cart.
+- Table, Parcel and Delivery have icon controls with an overlay for order details.
+- Press F11 to toggle fullscreen on Windows.
 
 ## Known issues
+
+${knownUserIssues}
 
 Failing test count: ${failureCount}
 
 ${visibleIssues}
 
-See KNOWN-ISSUES.md in the test-results artifact for incomplete areas and checks not yet done.
+See KNOWN-ISSUES.md in the release source for incomplete areas and checks not yet done.
 
 ## How to update
 

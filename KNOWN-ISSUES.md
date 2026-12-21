@@ -1,6 +1,6 @@
 # Known issues and incomplete work
 
-Generated: 2026-12-21T05:00:24.171Z
+Generated: 2026-12-21T18:55:05.690Z
 
 **Failing test count:** 0
 **Overall status:** FAILED
@@ -10,15 +10,15 @@ Generated: 2026-12-21T05:00:24.171Z
 | Area | Ran | Passed | Failed | Skipped | Status / reason |
 |---|---:|---:|---:|---:|---|
 | A. Bill math and data | 7 | 7 | 0 | 0 | PASS |
-| B. Bill layout rendering | 2 | 2 | 0 | 0 | PASS |
+| B. Bill layout rendering | 3 | 3 | 0 | 0 | PASS |
 | C. Print pipeline with fake printers | 25 | 25 | 0 | 0 | PASS |
 | D. Button-flow state machine | 7 | 7 | 0 | 0 | PASS |
-| E. Settings migration | 22 | 22 | 0 | 0 | PASS |
+| E. Settings migration | 24 | 24 | 0 | 0 | PASS |
 | F. Host/client sync | 90 | 90 | 0 | 0 | PASS |
 | G. Auto-update | 1 | 1 | 0 | 0 | PASS |
 | H. Security and input validation | 1 | 1 | 0 | 0 | PASS |
 | I. Data safety | 1 | 1 | 0 | 0 | PASS |
-| J. Soak and performance | 0 | 0 | 0 | 1 | NOT RUN — tests/long/print-soak.test.js (no result file; NOT RUN) |
+| J. Soak and performance | 1 | 1 | 0 | 0 | PASS |
 | K. Installed-app startup smoke | 0 | 0 | 0 | 1 | NOT RUN — tests/e2e/packaged-smoke.spec.js (no result file; NOT RUN) |
 | L. Real-hardware checklist | 0 | 0 | 0 | 0 | OWNER ACTION REQUIRED |
 | M. Table fill-and-clear cycles | 1 | 1 | 0 | 0 | PASS |
@@ -40,6 +40,11 @@ Generated: 2026-12-21T05:00:24.171Z
 | Test name | Area | Error | File | What this means for a cashier |
 |---|---|---|---|---|
 | None recorded | — | No failing test result was recorded. | — | No test-reported cashier problem. |
+
+## Known user-visible problems
+
+- At 100% Windows display scaling, printed bills can be oversized; print size can also vary between computers with different scaling.
+- The current KOT print layout does not match the preview. Both printing issues remain for a follow-up fix and are not included in 2.4.2.
 
 ## Not done yet
 
