@@ -1,7 +1,7 @@
 {
   "name": "Tyep",
   "private": true,
-  "version": "2.3.5",
+  "version": "2.4.0",
   "description": "Tyep point-of-sale desktop application",
   "author": "Tyep",
   "type": "module",
@@ -14,15 +14,15 @@
     "dist": "npm run build && electron-builder --win nsis --x64 --publish never",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test:quick": "node -e \"const fs=require('node:fs'); fs.rmSync('test-results/generated-cases',{recursive:true,force:true}); fs.rmSync('test-results/robot-cashier-result.json',{force:true}); fs.rmSync('test-results/playwright-installed.json',{force:true}); fs.mkdirSync('test-results',{recursive:true})\" && vitest run tests/unit tests/integration --reporter=default --reporter=json --outputFile=test-results/vitest-fast.json",
-    "test:all": "npm run test:static && npm run build && npm run test:quick && npm run test:coverage && npm run test:e2e && npm run test:mutation && npm run test:long && npm run test:report",
-    "test:long": "node -e \"require('node:fs').mkdirSync('test-results',{recursive:true})\" && vitest run tests/long --reporter=default --reporter=json --outputFile=test-results/vitest-long.json",
+    "test:quick": "node scripts/run-vitest.cjs --output-file=test-results/vitest-fast.json tests/unit tests/integration",
+    "test:all": "node scripts/run-all-tests.cjs",
+    "test:long": "node scripts/run-vitest.cjs --output-file=test-results/vitest-long.json tests/long",
     "test:e2e": "playwright test",
-    "test:coverage": "vitest run tests/unit tests/integration --coverage",
+    "test:coverage": "node scripts/run-vitest.cjs --coverage --output-file=test-results/vitest-coverage.json tests/unit tests/integration",
     "test:mutation": "node scripts/run-mutation-tests.cjs",
     "test:area": "node scripts/test-area.cjs",
-    "test:static": "npm run lint && node -e \"const fs=require('node:fs'); fs.mkdirSync('test-results',{recursive:true}); fs.writeFileSync('test-results/static-analysis.json',JSON.stringify({tool:'oxlint',passed:true}))\"",
-    "test:report": "node scripts/generate-test-report.cjs"
+    "test:static": "node scripts/run-static-analysis.cjs",
+    "test:report": "node scripts/generate-consolidated-report.cjs"
   },
   "dependencies": {
     "better-sqlite3": "^13.0.3",

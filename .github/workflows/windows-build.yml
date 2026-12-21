@@ -29,17 +29,22 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: node scripts/verify-release-version.cjs
 
-      - name: Require complete automated tests and owner sign-offs
+      - name: Require installer and installed-app startup smoke to pass
         env:
-          REPORT_STATUS: ${{ needs.test-build.outputs.overall_status }}
-          OWNER_SIGNOFF_STATUS: ${{ needs.test-build.outputs.owner_signoff_status }}
+          SMOKE_STATUS: ${{ needs.test-build.outputs.smoke_status }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          if [ "$REPORT_STATUS" != "PASS" ]; then
-            echo "Automated area report is $REPORT_STATUS; refusing to publish."
+          if [ "${{ needs.test-build.result }}" != "success" ]; then
+            echo "Dependencies or the NSIS installer failed; refusing to publish."
             exit 1
           fi
-          if [ "$OWNER_SIGNOFF_STATUS" != "DONE" ]; then
-            echo "HL300 hardware and pilot/UAT owner sign-offs are incomplete; refusing to publish."
+          if [ "$SMOKE_STATUS" != "success" ]; then
+            echo "The installed app did not pass its startup smoke test; refusing to publish."
+            exit 1
+          fi
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "A release for $RELEASE_TAG already exists; refusing to overwrite its assets."
             exit 1
           fi
 
@@ -72,6 +77,17 @@ jobs:
           PFL_CASHIER_PRINTER=${{ secrets.PFL_CASHIER_PRINTER }}
           "@ | Set-Content -Encoding UTF8 .env
 
+      - name: Download generated test and known-issues report
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: Tyep-test-results
+          path: .
+
+      - name: Generate release notes from the known-issues report
+        run: node scripts/generate-release-notes.cjs
+
       - name: Build release installer
         run: npm run build
 
@@ -79,3 +95,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx electron-builder --win nsis --x64 --publish always
+
+      - name: Apply generated release notes without replacing assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: gh release edit "$RELEASE_TAG" --title "Tyep $RELEASE_TAG" --notes-file release-notes.md

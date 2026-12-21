@@ -1,6 +1,12 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("tyepDesktop", {
+    logRendererError: (error) => ipcRenderer.invoke("tyep:log-renderer-error", error),
+    onAppError: (callback) => {
+        const listener = (_event, error) => callback(error);
+        ipcRenderer.on("tyep:app-error", listener);
+        return () => ipcRenderer.removeListener("tyep:app-error", listener);
+    },
     readClipboardText: () => ipcRenderer.invoke("tyep:read-clipboard-text"),
     authenticate: (credentials) => ipcRenderer.invoke("tyep:authenticate", credentials),
     getAccountSetupStatus: () => ipcRenderer.invoke("tyep:get-account-setup-status"),

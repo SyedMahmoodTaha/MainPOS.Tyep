@@ -1178,11 +1178,68 @@ let syncClients = new Set();
 let syncClientDetails = new Map();
 let pendingSyncClients = new Map();
 let posWindow = null;
+let fatalErrorDialogOpen = false;
 let updateReady = false;
 let updateStatus = "idle";
 let updateAvailableVersion = "";
 let updateReleaseNotes = "";
 let lastUpdateCheckAt = null;
+
+const applicationErrorLogPath = () => path.join(sharedUserDataDir, "application-errors.log");
+const logApplicationError = (source, error) => {
+    const message = error instanceof Error ? error.message : String(error || "Unknown error");
+    const stack = error instanceof Error ? error.stack || "" : "";
+    const entry = JSON.stringify({
+        timestamp: new Date().toISOString(),
+        source,
+        message: message.slice(0, 4000),
+        stack: stack.slice(0, 16000),
+    });
+    console.error(entry);
+    try {
+        fs.appendFileSync(applicationErrorLogPath(), `${entry}\n`, "utf8");
+    } catch (writeError) {
+        console.error("Could not write application-errors.log:", writeError.message);
+    }
+};
+const notifyRendererOfError = (message) => {
+    if (posWindow && !posWindow.isDestroyed()) {
+        posWindow.webContents.send("tyep:app-error", { message });
+    }
+};
+
+process.on("uncaughtException", (error) => {
+    logApplicationError("main.uncaughtException", error);
+    if (fatalErrorDialogOpen) return;
+    fatalErrorDialogOpen = true;
+    const message = "Tyep encountered a serious error. Your saved orders are on disk. Restart Tyep before continuing.";
+    const showError = posWindow && !posWindow.isDestroyed()
+        ? dialog.showMessageBox(posWindow, { type: "error", title: "Tyep needs to restart", message })
+        : Promise.resolve(dialog.showErrorBox("Tyep needs to restart", message));
+    void showError.then(() => app.exit(1), () => app.exit(1));
+});
+
+process.on("unhandledRejection", (reason) => {
+    logApplicationError("main.unhandledRejection", reason);
+    notifyRendererOfError("Tyep hit an unexpected error. Your saved orders are safe. Retry or reload the screen.");
+});
+
+const safeIpcHandle = ipcMain.handle.bind(ipcMain);
+ipcMain.handle = (channel, handler) => {
+    safeIpcHandle(channel, async (event, ...args) => {
+        try {
+            return await handler(event, ...args);
+        } catch (error) {
+            logApplicationError(`ipc.${channel}`, error);
+            notifyRendererOfError("Tyep could not complete that action. Your saved data was not discarded. Retry or cancel.");
+            return {
+                ok: false,
+                error: error instanceof Error ? error.message : String(error || "Unexpected error"),
+                code: "TYEP_IPC_ERROR",
+            };
+        }
+    });
+};
 
 const sendUpdateStatus = (status, extra = {}) => {
     updateStatus = status;
@@ -1734,6 +1791,16 @@ app.whenReady().then(() => {
         app.dock.setIcon(nativeImage.createFromPath(iconPath));
     }
 
+    ipcMain.handle("tyep:log-renderer-error", (event, details = {}) => {
+        if (typeof details !== "object" || details === null || Array.isArray(details)) {
+            return { ok: false, error: "Invalid error details.", code: "INVALID_ERROR_DETAILS" };
+        }
+        logApplicationError(
+            String(details.source || "renderer").slice(0, 120),
+            new Error(`${String(details.message || "Renderer error").slice(0, 4000)}\n${String(details.stack || "").slice(0, 12000)}\nRenderer: ${event.senderFrame?.url || "unknown"}`),
+        );
+        return { ok: true };
+    });
     ipcMain.handle("tyep:read-clipboard-text", () => clipboard.readText());
     ipcMain.handle("tyep:authenticate", (event, { username, password }) => {
         const account = readUsers().find((candidate) => candidate.username === username && passwordMatches(password, candidate));

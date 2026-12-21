@@ -10,6 +10,7 @@ import { applyTheme, getStoredTheme } from "./components/shared/themeToggle"
 import InteractionHost from "./components/shared/InteractionHost"
 import LoadingSkeleton from "./components/shared/LoadingSkeleton"
 import { requestConfirmation } from "./utils/interactions"
+import ScreenErrorBoundary from "./components/shared/ScreenErrorBoundary"
 
 const Home = lazy(() => import("./pages/Home.jsx"))
 const Auth = lazy(() => import("./pages/Auth.jsx"))
@@ -143,6 +144,7 @@ function UpdateNotices() {
   const [updateError, setUpdateError] = useState("")
   const [versionMismatch, setVersionMismatch] = useState(null)
   const [orderStorageError, setOrderStorageError] = useState("")
+  const [unexpectedError, setUnexpectedError] = useState("")
 
   useEffect(() => {
     if (!window.tyepDesktop) return undefined
@@ -164,13 +166,20 @@ function UpdateNotices() {
         : null)
     }
     const onOrderStorageError = (event) => setOrderStorageError(event.detail?.message || "The order could not be saved.");
+    const onUnexpectedError = (event) => setUnexpectedError(event.detail?.message || "Tyep hit an unexpected error. Your saved orders are safe.");
+    const stopAppError = window.tyepDesktop?.onAppError?.((error) => {
+      setUnexpectedError(error?.message || "Tyep hit an unexpected error. Your saved orders are safe.");
+    });
     window.addEventListener("tyep-sync-version", onSyncVersion)
     window.addEventListener("tyep-orders-storage-error", onOrderStorageError)
+    window.addEventListener("tyep-app-error", onUnexpectedError)
     return () => {
       active = false
       stopListening()
       window.removeEventListener("tyep-sync-version", onSyncVersion)
       window.removeEventListener("tyep-orders-storage-error", onOrderStorageError)
+      window.removeEventListener("tyep-app-error", onUnexpectedError)
+      stopAppError?.()
     }
   }, [])
 
@@ -202,6 +211,15 @@ function UpdateNotices() {
         <aside className="fixed left-4 right-4 top-4 z-[110] mx-auto max-w-3xl rounded-xl border border-border-danger bg-surface-1 p-4 text-sm text-danger" role="alert">
           Could not save the order: {orderStorageError}
           <button type="button" onClick={() => setOrderStorageError("")} className="ml-3 underline">Dismiss</button>
+        </aside>
+      )}
+      {unexpectedError && (
+        <aside className="fixed left-4 right-4 top-4 z-[120] mx-auto max-w-3xl rounded-xl border border-border-danger bg-surface-1 p-4 text-sm text-danger shadow-xl" role="alert">
+          <p>{unexpectedError}</p>
+          <div className="mt-3 flex gap-2">
+            <button type="button" onClick={() => window.location.reload()} className="min-h-10 rounded-lg bg-accent px-4 font-semibold text-ink">Reload</button>
+            <button type="button" onClick={() => setUnexpectedError("")} className="min-h-10 rounded-lg border border-border-strong px-4 font-semibold">Dismiss</button>
+          </div>
         </aside>
       )}
       {updateReady && (
@@ -236,6 +254,7 @@ function AppRoutes() {
         <LoadingSkeleton label="Loading page" rows={4} className="w-full max-w-3xl" />
       </main>}>
         {isAuthenticated && canAccessDelivery && isDeliveryRoute && <Delivery />}
+        <ScreenErrorBoundary key={location.pathname}>
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/new-order" element={<NewOrder />} />
@@ -257,6 +276,7 @@ function AppRoutes() {
           <Route path="/staff-users" element={["Admin", "Manager"].includes(currentUser?.role) ? <Staff /> : <Navigate to="/" replace />} />
           <Route path="/my-account" element={<MyAccount />} />
         </Routes>
+        </ScreenErrorBoundary>
       </Suspense>
     </>
   )

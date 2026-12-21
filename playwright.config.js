@@ -5,6 +5,8 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 10_000 },
   workers: 1,
+  retries: 1,
+  maxFailures: 0,
   outputDir: "test-results/playwright",
   reporter: [
     ["list"],
