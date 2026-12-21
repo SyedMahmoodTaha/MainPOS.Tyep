@@ -111,4 +111,20 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ github.ref_name }}
-        run: gh release edit "$RELEASE_TAG" --title "Tyep $RELEASE_TAG" --notes-file release-notes.md
+        shell: pwsh
+        run: |
+          $published = $false
+          for ($attempt = 1; $attempt -le 12; $attempt += 1) {
+            Start-Sleep -Seconds 10
+            gh release view "$env:RELEASE_TAG" 2>$null
+            if ($LASTEXITCODE -eq 0) {
+              gh release edit "$env:RELEASE_TAG" --title "Tyep $env:RELEASE_TAG" --notes-file release-notes.md
+              if ($LASTEXITCODE -eq 0) {
+                $published = $true
+                break
+              }
+            }
+          }
+          if (-not $published) {
+            throw "The 2.4.0 GitHub release was not visible or could not be edited after publishing."
+          }
