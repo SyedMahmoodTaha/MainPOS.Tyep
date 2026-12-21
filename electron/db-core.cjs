@@ -3,6 +3,7 @@ const os = require("node:os");
 const path = require("node:path");
 const Database = require("better-sqlite3");
 const { categories: seededCategories, menuItems: seededMenuItems } = require("./menu-seed.cjs");
+const { positionOrdersForHost, sortOrdersByHostPosition } = require("./order-sync.cjs");
 
 const defaultCatalog = {
     categories: seededCategories,
@@ -278,7 +279,7 @@ const saveTablesToDb = (app, tables) => {
 const getOrdersFromDb = (app) => {
     const db = initializeDatabase(app);
     const rows = db.prepare("SELECT id, payload FROM orders ORDER BY id DESC").all();
-    return rows
+    const orders = rows
         .map((row) => {
             if (!row.payload) return null;
             try {
@@ -289,6 +290,7 @@ const getOrdersFromDb = (app) => {
             }
         })
         .filter(Boolean);
+    return sortOrdersByHostPosition(orders);
 };
 
 const normalizeCustomerPhone = (phone) => String(phone || "").replace(/\D/g, "");
@@ -352,7 +354,10 @@ const getCustomersFromDb = (app, { includeFinancial = false } = {}) => {
             cart: (order.cart || []).map((item) => ({
                 name: item.name || "",
                 quantity: Number(item.quantity || 1),
-                ...(includeFinancial ? { price: Number(item.price || 0) } : {}),
+                ...(includeFinancial ? {
+                    price: Number(item.price || 0),
+                    ...(item.lineTotal !== undefined && item.lineTotal !== null ? { lineTotal: Number(item.lineTotal) } : {}),
+                } : {}),
             })),
             ...(includeFinancial ? { total: Number(order.total || 0) } : {}),
         }));
@@ -389,17 +394,64 @@ const updateCustomerNotesInDb = (app, customerId, notes) => {
     return { ok: true };
 };
 
-const saveOrdersToDb = (app, orders) => {
+const saveOrdersToDb = (app, orders, { positionAsHost = true } = {}) => {
     const db = initializeDatabase(app);
     const nextOrders = Array.isArray(orders) ? orders : [];
-    for (const order of nextOrders) upsertCustomerFromOrder(db, order);
+    const currentOrders = getOrdersFromDb(app);
+    const positionedOrders = positionAsHost
+        ? positionOrdersForHost(currentOrders, nextOrders)
+        : nextOrders;
+    for (const order of positionedOrders) upsertCustomerFromOrder(db, order);
     db.prepare("DELETE FROM orders").run();
-    if (nextOrders.length) {
+    if (positionedOrders.length) {
         const insertOrder = db.prepare("INSERT INTO orders (payload) VALUES (?)");
         const insertMany = db.transaction((rows) => rows.forEach((row) => insertOrder.run(JSON.stringify(row))));
-        insertMany(nextOrders);
+        insertMany(positionedOrders);
     }
-    return nextOrders;
+    return positionedOrders;
+};
+
+const normalizeHeldOrders = (heldOrders) => {
+    if (!Array.isArray(heldOrders) || heldOrders.length > 500) {
+        throw new Error("Held orders must be a list of no more than 500 orders.");
+    }
+    for (const order of heldOrders) {
+        if (!order || typeof order !== "object" || Array.isArray(order)
+            || !["string", "number"].includes(typeof order.id)
+            || !Array.isArray(order.cart) || order.cart.length > 500) {
+            throw new Error("A held order has an invalid shape.");
+        }
+    }
+    const serialized = JSON.stringify(heldOrders);
+    if (Buffer.byteLength(serialized, "utf8") > 1024 * 1024) {
+        throw new Error("Held orders are too large to save.");
+    }
+    return serialized;
+};
+
+const getHeldOrdersFromDb = (app) => {
+    const db = initializeDatabase(app);
+    const setting = db.prepare("SELECT value FROM settings WHERE key = ?").get("held-orders-v1");
+    if (!setting) return [];
+    const heldOrders = JSON.parse(setting.value);
+    normalizeHeldOrders(heldOrders);
+    return heldOrders;
+};
+
+const saveHeldOrdersToDb = (app, heldOrders) => {
+    const serialized = normalizeHeldOrders(heldOrders);
+    const db = initializeDatabase(app);
+    db.prepare(`
+        INSERT INTO settings (key, value) VALUES (?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+    `).run("held-orders-v1", serialized);
+    return heldOrders;
+};
+
+const closeDatabase = () => {
+    if (!sqliteDb) return;
+    sqliteDb.close();
+    sqliteDb = null;
 };
 
 const prepareCleanWindowsData = (app) => {
@@ -425,6 +477,9 @@ module.exports = {
     saveTablesToDb,
     getOrdersFromDb,
     saveOrdersToDb,
+    getHeldOrdersFromDb,
+    saveHeldOrdersToDb,
+    closeDatabase,
     getCustomersFromDb,
     getCustomerByPhoneFromDb,
     updateCustomerNotesInDb,

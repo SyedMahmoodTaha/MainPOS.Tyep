@@ -1,4 +1,5 @@
 import { pushSharedDataToHost } from "./networkSync";
+import { readCachedOrders } from "./orderCache";
 
 const CUSTOMER_NOTES_STORAGE_KEY = "tyep-customer-notes-v1";
 
@@ -22,14 +23,7 @@ const getBrowserCustomers = () => {
     const notes = readCustomerNotes();
     const customers = new Map();
     const showFinancial = getCurrentUserRole() === "Admin";
-    let orders = [];
-    try {
-        const storedOrders = JSON.parse(localStorage.getItem("tyep-orders-v2"));
-        orders = Array.isArray(storedOrders) ? storedOrders : [];
-    } catch {
-        orders = [];
-    }
-
+    const orders = readCachedOrders();
     for (const order of [...orders].sort((left, right) => new Date(left.createdAt || 0) - new Date(right.createdAt || 0))) {
         const customerId = getCustomerId(order.orderDetails?.phone) || order.customerId;
         if (!customerId) continue;
@@ -64,7 +58,10 @@ const getBrowserCustomers = () => {
             cart: (order.cart || []).map((item) => ({
                 name: item.name || "",
                 quantity: Number(item.quantity || 1),
-                ...(showFinancial ? { price: Number(item.price || 0) } : {}),
+                ...(showFinancial ? {
+                    price: Number(item.price || 0),
+                    ...(item.lineTotal !== undefined && item.lineTotal !== null ? { lineTotal: Number(item.lineTotal) } : {}),
+                } : {}),
             })),
             ...(showFinancial ? { total: Number(order.total || 0) } : {}),
         });

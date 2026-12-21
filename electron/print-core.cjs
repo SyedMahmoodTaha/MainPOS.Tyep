@@ -1,5 +1,23 @@
 const normalizePrintMethod = (value) => value === "windows" ? "windows" : "direct";
 
+const wrapTextByWords = (value, maxWidth) => {
+    const width = Math.max(1, Math.floor(Number(maxWidth) || 1));
+    const lines = [];
+    for (const paragraph of String(value ?? "").split(/\r?\n/)) {
+        let line = "";
+        for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+            if (!line) line = word;
+            else if (line.length + word.length + 1 <= width) line += ` ${word}`;
+            else {
+                lines.push(line);
+                line = word;
+            }
+        }
+        if (line) lines.push(line);
+    }
+    return lines.length ? lines : [""];
+};
+
 const appendRawPrintFinish = (receiptBytes) => Buffer.concat([
     Buffer.from([0x1b, 0x40]),
     Buffer.isBuffer(receiptBytes) ? receiptBytes : Buffer.from(receiptBytes),
@@ -19,6 +37,13 @@ const normalizePrintDarkness = (value, fallback = 50) => {
     const defaultValue = Number.isFinite(Number(fallback)) ? Number(fallback) : 50;
     const normalized = Number.isFinite(number) ? number : defaultValue;
     return Math.round(Math.min(100, Math.max(0, normalized)));
+};
+const formatKotPaymentStatusLine = (paymentStatus, width = 48) => {
+    const label = "Payment Status";
+    const status = paymentStatus === "paid" ? "Paid" : "Due";
+    const lineWidth = Math.max(1, Math.floor(Number(width) || 48));
+    const spacing = Math.max(1, lineWidth - label.length - status.length);
+    return `${label}${" ".repeat(spacing)}${status}`;
 };
 const getPrintThreshold = (darkness) => 140 + (normalizePrintDarkness(darkness) * 0.4);
 const getPrintableWidthMm = (dotsPerLine) => {
@@ -200,6 +225,7 @@ module.exports = {
     appendRawPrintFinish,
     decodeEscPosRaster,
     encodeEscPosRaster,
+    formatKotPaymentStatusLine,
     getPrintThreshold,
     getPrintableWidthMm,
     isBlankRasterBitmap,
@@ -209,4 +235,5 @@ module.exports = {
     rasterizeLogoBitmap,
     rasterBitmapToRgba,
     trimTrailingWhiteRows,
+    wrapTextByWords,
 };

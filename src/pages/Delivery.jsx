@@ -14,6 +14,7 @@ import {
 } from "../utils/deliveryCloud";
 import { isDeliveryEnabled, setDeliveryEnabled, subscribeDeliveryEnabled } from "../utils/deliverySettings";
 import { readOrders } from "../utils/orderStorage";
+import { requestConfirmation } from "../utils/interactions";
 
 const formatCurrency = (amount) => new Intl.NumberFormat("en-IN", {
     style: "currency",
@@ -22,10 +23,10 @@ const formatCurrency = (amount) => new Intl.NumberFormat("en-IN", {
 }).format(Math.round(Number(amount) || 0));
 
 const orderStatuses = {
-    available: { label: "Available", className: "bg-[#493b21] text-[#f6d88c]" },
-    with_rider: { label: "Picked up", className: "bg-[#26364a] text-[#b8d7ff]" },
-    on_way: { label: "On the way", className: "bg-[#26364a] text-[#b8d7ff]" },
-    delivered: { label: "Delivered", className: "bg-[#203328] text-[#b7f0cc]" },
+    available: { label: "Available", className: "bg-warning-soft text-warning-text" },
+    with_rider: { label: "Picked up", className: "bg-info-soft text-info-text" },
+    on_way: { label: "On the way", className: "bg-info-soft text-info-text" },
+    delivered: { label: "Delivered", className: "bg-success-soft text-success-text" },
 };
 
 const Delivery = () => {
@@ -139,9 +140,13 @@ const Delivery = () => {
             return;
         }
         const action = enabled ? "restore access to" : "remove access for";
-        if (!window.confirm(`Are you sure you want to ${action} ${rider.name || rider.email}? This keeps their Firebase account and delivery history; you can change this later.`)) {
-            return;
-        }
+        const confirmed = await requestConfirmation({
+            title: enabled ? "Restore rider access?" : "Remove rider access?",
+            message: `Are you sure you want to ${action} ${rider.name || rider.email}? This keeps their Firebase account and delivery history; you can change this later.`,
+            confirmLabel: enabled ? "Restore access" : "Remove access",
+            tone: enabled ? "neutral" : "danger",
+        });
+        if (!confirmed) return;
 
         setRiderActionUid(rider.uid);
         setMessage("");
@@ -173,7 +178,7 @@ const Delivery = () => {
     const renderOrderCards = (sectionOrders) => sectionOrders.map((order) => {
         const status = orderStatuses[order.status] || {
             label: String(order.status || "Unknown").replaceAll("_", " "),
-            className: "bg-[#3a3a3a] text-[#d3d3d3]",
+            className: "bg-surface-2 text-text-2",
         };
         const riderLabel = order.riderName || (order.status === "available" ? "Waiting for rider" : "Rider not listed");
         return (
@@ -182,58 +187,58 @@ const Delivery = () => {
                 key={order.id}
                 onClick={() => setPreviewOrder({ order, locationKey: location.key })}
                 aria-label={`Preview delivery order ${order.orderNumber || order.posOrderId}`}
-                className="group w-full rounded-[16px] border border-[#393939] bg-[#2a2a2a] p-4 text-left transition hover:-translate-y-0.5 hover:border-[#666] hover:bg-[#303030] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d3d3d3]"
+                className="group min-h-11 w-full rounded-[16px] border border-border-soft bg-surface-1 p-4 text-left transition-[transform,background-color,border-color] duration-100 hover:border-border-strong hover:bg-surface-2 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
             >
                 <span className="flex items-start justify-between gap-3">
                     <span>
                         <span className="block text-lg font-semibold">#{order.orderNumber || order.posOrderId}</span>
-                        <span className="mt-1 block text-sm text-[#ababab]">{order.customerName || "Customer"}</span>
+                        <span className="mt-1 block text-sm text-text-3">{order.customerName || "Customer"}</span>
                     </span>
                     <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${status.className}`}>{status.label}</span>
                 </span>
-                <span className="mt-3 block truncate text-sm text-[#c5c5c5]">{order.address || "No delivery address"}</span>
-                <span className="mt-4 flex items-end justify-between gap-3 border-t border-[#414141] pt-3">
+                <span className="mt-3 block truncate text-sm text-text-2">{order.address || "No delivery address"}</span>
+                <span className="mt-4 flex items-end justify-between gap-3 border-t border-border pt-3">
                     <span>
-                        <span className="block text-xs text-[#8f8f8f]">Rider</span>
+                        <span className="block text-xs text-subtle">Rider</span>
                         <span className="mt-1 block max-w-[190px] truncate text-sm">{riderLabel}</span>
                     </span>
                     <span className="text-right">
-                        <span className="block text-xs text-[#8f8f8f]">Order total</span>
+                        <span className="block text-xs text-subtle">Order total</span>
                         <span className="mt-1 block text-base font-semibold">{formatCurrency(order.total)}</span>
                     </span>
                 </span>
-                <span className="mt-3 block text-xs text-[#ababab] group-hover:text-white">Open order preview</span>
+                <span className="mt-3 block text-xs text-text-3">Open order preview</span>
             </button>
         );
     });
 
     return (
-        <main className="min-h-screen bg-[#1f1f1f] px-4 py-6 text-[#f5f5f5] sm:px-6">
+        <main className="min-h-screen bg-surface-0 px-4 py-6 text-text-1 sm:px-6">
             <div className="mx-auto max-w-6xl">
                 <header className="mb-7 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-4">
-                        <Link to="/" className="rounded-full p-3 text-[#d3d3d3] hover:bg-[#d3d3d3] hover:text-[#1a1a1a]" aria-label="Back to home"><FaArrowLeft /></Link>
+                        <Link to="/" className="rounded-full p-3 text-text-2 hover:bg-accent hover:text-ink" aria-label="Back to home"><FaArrowLeft /></Link>
                         <div>
-                            <p className="text-sm uppercase tracking-[0.2em] text-[#ababab]">Delivery operations</p>
+                            <p className="text-sm uppercase tracking-[0.2em] text-text-3">Delivery operations</p>
                             <h1 className="text-3xl font-semibold">Delivery</h1>
                         </div>
                     </div>
-                    {manager && <button type="button" onClick={() => void signOutDeliveryManager()} className="inline-flex items-center gap-2 rounded-[10px] border border-[#555] px-3 py-2 text-sm hover:bg-[#3a3a3a]"><FaRightFromBracket /> Sign out</button>}
+                    {manager && <button type="button" onClick={() => void signOutDeliveryManager()} className="inline-flex items-center gap-2 rounded-[10px] border border-border-strong px-3 py-2 text-sm hover:bg-surface-2"><FaRightFromBracket /> Sign out</button>}
                 </header>
 
                 {!isDeliveryCloudConfigured && (
-                    <section className="mb-5 rounded-[16px] border border-[#684f2b] bg-[#352d20] p-5 text-sm text-[#ffe0a6]">
+                    <section className="mb-5 rounded-[16px] border border-border-warning bg-warning-soft p-5 text-sm text-warning-text">
                         Add your Firebase web app settings to the POS `.env` file and restart the app. Follow the setup steps in `DAPP/README.md`.
                     </section>
                 )}
-                {message && <p role="alert" className="mb-5 rounded-[12px] border border-[#754b32] bg-[#35251c] px-4 py-3 text-sm text-[#ffd1a8]">{message}</p>}
-                {success && <p role="status" className="mb-5 rounded-[12px] border border-[#41624f] bg-[#203328] px-4 py-3 text-sm text-[#b7f0cc]">{success}</p>}
+                {message && <p role="alert" className="mb-5 rounded-[12px] border border-border-danger bg-danger-soft px-4 py-3 text-sm text-warning-text">{message}</p>}
+                {success && <p role="status" className="mb-5 rounded-[12px] border border-border-success bg-success-soft px-4 py-3 text-sm text-success-text">{success}</p>}
 
-                <section className="mb-5 rounded-[16px] border border-[#393939] bg-[#2a2a2a] p-5">
+                <section className="mb-5 rounded-[16px] border border-border-soft bg-surface-1 p-5">
                     <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                         <div>
                             <h2 className="font-semibold">Delivery app sync</h2>
-                            <p className="mt-1 text-sm text-[#ababab]">
+                            <p className="mt-1 text-sm text-text-3">
                                 {deliveryEnabled
                                     ? "New POS Delivery orders are sent to the rider app."
                                     : "POS users can still take and save Delivery orders, but they will not be sent to the rider app. Existing app records are unchanged."}
@@ -251,8 +256,8 @@ const Delivery = () => {
                                 setMessage("");
                             }}
                             className={`rounded-[10px] px-4 py-2.5 text-sm font-semibold transition-colors ${deliveryEnabled
-                                ? "border border-[#754b32] text-[#ffd1a8] hover:bg-[#35251c]"
-                                : "bg-[#d3d3d3] text-[#1a1a1a] hover:bg-white"}`}
+                                ? "border border-border-danger text-warning-text hover:bg-danger-soft"
+                                : "bg-accent text-ink hover:bg-accent-hover"}`}
                         >
                             {deliveryEnabled ? "Disable delivery sync" : "Enable delivery sync"}
                         </button>
@@ -260,17 +265,17 @@ const Delivery = () => {
                 </section>
 
                 {!manager && !managerAuthChecked ? (
-                    <section role="status" className="mx-auto max-w-md rounded-[20px] bg-[#2a2a2a] p-6 text-sm text-[#ababab]">
+                    <section role="status" className="mx-auto max-w-md rounded-[20px] bg-surface-1 p-6 text-sm text-text-3">
                         Checking saved delivery connection...
                     </section>
                 ) : !manager ? (
-                    <section className="mx-auto max-w-md rounded-[20px] bg-[#2a2a2a] p-6">
+                    <section className="mx-auto max-w-md rounded-[20px] bg-surface-1 p-6">
                         <h2 className="text-xl font-semibold">Connect delivery service</h2>
-                        <p className="mt-2 text-sm text-[#ababab]">Sign in with the Firebase delivery-manager account configured for this POS.</p>
+                        <p className="mt-2 text-sm text-text-3">Sign in with the Firebase delivery-manager account configured for this POS.</p>
                         <form onSubmit={submitLogin} className="mt-5 grid gap-4">
-                            <label className="grid gap-2 text-sm text-[#ababab]">Firebase email<input required type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} className="field" /></label>
-                            <label className="grid gap-2 text-sm text-[#ababab]">Password<input required type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className="field" /></label>
-                            <button disabled={!isDeliveryCloudConfigured || busy} className="rounded-[12px] bg-[#d3d3d3] px-4 py-3 font-semibold text-[#1a1a1a] disabled:opacity-50">{busy ? "Connecting..." : "Connect POS"}</button>
+                            <label className="grid gap-2 text-sm text-text-3">Firebase email<input required type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} className="field" /></label>
+                            <label className="grid gap-2 text-sm text-text-3">Password<input required type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className="field" /></label>
+                            <button disabled={!isDeliveryCloudConfigured || busy} className="rounded-[12px] bg-accent px-4 py-3 font-semibold text-ink disabled:opacity-50">{busy ? "Connecting..." : "Connect POS"}</button>
                         </form>
                     </section>
                 ) : (
@@ -281,19 +286,19 @@ const Delivery = () => {
                                 ["Delivered", deliveredOrders.length],
                                 ["Rider accounts", riders.filter((rider) => rider.enabled !== false).length],
                                 ["Online now", riders.filter(isRiderOnline).length],
-                            ].map(([label, count]) => <section key={label} className="rounded-[16px] border border-[#393939] bg-[#2a2a2a] p-4"><p className="text-sm text-[#ababab]">{label}</p><p className="mt-1 text-2xl font-semibold">{count}</p></section>)}
+                            ].map(([label, count]) => <section key={label} className="rounded-[16px] border border-border-soft bg-surface-1 p-4"><p className="text-sm text-text-3">{label}</p><p className="mt-1 text-2xl font-semibold">{count}</p></section>)}
                         </div>
 
                         <section className="mb-8">
                             <div className="mb-4 flex items-end justify-between gap-3">
                                 <div>
                                     <h2 className="text-xl font-semibold">Ongoing</h2>
-                                    <p className="mt-1 text-sm text-[#ababab]">Available for pickup, picked up, and on the way</p>
+                                    <p className="mt-1 text-sm text-text-3">Available for pickup, picked up, and on the way</p>
                                 </div>
-                                <span className="rounded-full bg-[#2a2a2a] px-3 py-1 text-sm text-[#ababab]">{ongoingOrders.length}</span>
+                                <span className="rounded-full bg-surface-1 px-3 py-1 text-sm text-text-3">{ongoingOrders.length}</span>
                             </div>
                             {ongoingOrders.length === 0
-                                ? <p className="rounded-[16px] border border-dashed border-[#444] bg-[#252525] p-6 text-sm text-[#ababab]">No ongoing delivery orders.</p>
+                                ? <p className="rounded-[16px] border border-dashed border-border bg-surface-1 p-6 text-sm text-text-3">No ongoing delivery orders.</p>
                                 : <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{renderOrderCards(ongoingOrders)}</div>}
                         </section>
 
@@ -301,46 +306,46 @@ const Delivery = () => {
                             <div className="mb-4 flex items-end justify-between gap-3">
                                 <div>
                                     <h2 className="text-xl font-semibold">Delivered</h2>
-                                    <p className="mt-1 text-sm text-[#ababab]">Completed delivery orders</p>
+                                    <p className="mt-1 text-sm text-text-3">Completed delivery orders</p>
                                 </div>
-                                <span className="rounded-full bg-[#2a2a2a] px-3 py-1 text-sm text-[#ababab]">{deliveredOrders.length}</span>
+                                <span className="rounded-full bg-surface-1 px-3 py-1 text-sm text-text-3">{deliveredOrders.length}</span>
                             </div>
                             {deliveredOrders.length === 0
-                                ? <p className="rounded-[16px] border border-dashed border-[#444] bg-[#252525] p-6 text-sm text-[#ababab]">Delivered orders will appear here.</p>
+                                ? <p className="rounded-[16px] border border-dashed border-border bg-surface-1 p-6 text-sm text-text-3">Delivered orders will appear here.</p>
                                 : <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{renderOrderCards(deliveredOrders)}</div>}
                         </section>
 
-                        <section className="border-t border-[#3b3b3b] pt-7">
+                        <section className="border-t border-border-soft pt-7">
                             <h2 className="mb-1 text-xl font-semibold">Manage riders</h2>
-                            <p className="mb-4 text-xs text-[#8f8f8f]"><FaTruckFast className="mr-1 inline" /> Online status expires when the rider app stops checking in. Removing access disables the rider profile but keeps their Firebase login and delivery history.</p>
-                            <form onSubmit={submitRider} className="mb-5 rounded-[16px] bg-[#2a2a2a] p-5">
+                            <p className="mb-4 text-xs text-subtle"><FaTruckFast className="mr-1 inline" /> Online status expires when the rider app stops checking in. Removing access disables the rider profile but keeps their Firebase login and delivery history.</p>
+                            <form onSubmit={submitRider} className="mb-5 rounded-[16px] bg-surface-1 p-5">
                                 <h3 className="font-semibold">Add a rider</h3>
-                                <p className="mt-1 text-xs text-[#ababab]">This creates the rider's Firebase sign-in and POS delivery profile. Note the initial password before submitting; it is not emailed.</p>
+                                <p className="mt-1 text-xs text-text-3">This creates the rider's Firebase sign-in and POS delivery profile. Note the initial password before submitting; it is not emailed.</p>
                                 <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                                    <label className="grid gap-2 text-sm text-[#ababab]">Rider name<input required value={riderDraft.name} onChange={(event) => setRiderDraft((current) => ({ ...current, name: event.target.value }))} className="field" /></label>
-                                    <label className="grid gap-2 text-sm text-[#ababab]">Email<input required type="email" autoComplete="email" value={riderDraft.email} onChange={(event) => setRiderDraft((current) => ({ ...current, email: event.target.value }))} className="field" /></label>
-                                    <label className="grid gap-2 text-sm text-[#ababab]">Initial password<input required type="password" minLength={6} autoComplete="new-password" value={riderDraft.password} onChange={(event) => setRiderDraft((current) => ({ ...current, password: event.target.value }))} className="field" /></label>
-                                    <label className="grid gap-2 text-sm text-[#ababab]">Phone (optional)<input type="tel" value={riderDraft.phone} onChange={(event) => setRiderDraft((current) => ({ ...current, phone: event.target.value }))} className="field" /></label>
-                                    <label className="grid gap-2 text-sm text-[#ababab] sm:col-span-2">Preferred area (optional)<input value={riderDraft.area} onChange={(event) => setRiderDraft((current) => ({ ...current, area: event.target.value }))} className="field" /></label>
+                                    <label className="grid gap-2 text-sm text-text-3">Rider name<input required value={riderDraft.name} onChange={(event) => setRiderDraft((current) => ({ ...current, name: event.target.value }))} className="field" /></label>
+                                    <label className="grid gap-2 text-sm text-text-3">Email<input required type="email" autoComplete="email" value={riderDraft.email} onChange={(event) => setRiderDraft((current) => ({ ...current, email: event.target.value }))} className="field" /></label>
+                                    <label className="grid gap-2 text-sm text-text-3">Initial password<input required type="password" minLength={6} autoComplete="new-password" value={riderDraft.password} onChange={(event) => setRiderDraft((current) => ({ ...current, password: event.target.value }))} className="field" /></label>
+                                    <label className="grid gap-2 text-sm text-text-3">Phone (optional)<input type="tel" value={riderDraft.phone} onChange={(event) => setRiderDraft((current) => ({ ...current, phone: event.target.value }))} className="field" /></label>
+                                    <label className="grid gap-2 text-sm text-text-3 sm:col-span-2">Preferred area (optional)<input value={riderDraft.area} onChange={(event) => setRiderDraft((current) => ({ ...current, area: event.target.value }))} className="field" /></label>
                                 </div>
-                                <button type="submit" disabled={savingRider} className="mt-4 rounded-[10px] bg-[#d3d3d3] px-4 py-2.5 text-sm font-semibold text-[#1a1a1a] disabled:opacity-50">{savingRider ? "Creating rider..." : "Create rider account"}</button>
+                                <button type="submit" disabled={savingRider} className="mt-4 rounded-[10px] bg-accent px-4 py-2.5 text-sm font-semibold text-ink disabled:opacity-50">{savingRider ? "Creating rider..." : "Create rider account"}</button>
                             </form>
-                            {riders.length === 0 ? <p className="rounded-[16px] bg-[#2a2a2a] p-5 text-sm text-[#ababab]">No riders have been added yet. Create the first rider using the form above.</p> : (
+                            {riders.length === 0 ? <p className="rounded-[16px] bg-surface-1 p-5 text-sm text-text-3">No riders have been added yet. Create the first rider using the form above.</p> : (
                                 <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
                                     {riders.map((rider) => (
-                                        <article key={rider.uid} className="rounded-[16px] bg-[#2a2a2a] p-4">
+                                        <article key={rider.uid} className="rounded-[16px] bg-surface-1 p-4">
                                             <div className="flex items-start justify-between gap-3">
-                                                <div><h3 className="font-semibold">{rider.name || rider.email || "Rider"}</h3><p className="mt-1 text-sm text-[#ababab]">{rider.email || "No email"}{rider.phone ? ` · ${rider.phone}` : ""}</p></div>
-                                                <span className={`rounded-full px-2 py-1 text-xs ${isRiderOnline(rider) ? "bg-[#203328] text-[#b7f0cc]" : "bg-[#3a3a3a] text-[#ababab]"}`}>{rider.enabled === false ? "Disabled" : isRiderOnline(rider) ? "Online now" : "Offline"}</span>
+                                                <div><h3 className="font-semibold">{rider.name || rider.email || "Rider"}</h3><p className="mt-1 text-sm text-text-3">{rider.email || "No email"}{rider.phone ? ` · ${rider.phone}` : ""}</p></div>
+                                                <span className={`rounded-full px-2 py-1 text-xs ${isRiderOnline(rider) ? "bg-success-soft text-success-text" : "bg-surface-2 text-text-3"}`}>{rider.enabled === false ? "Disabled" : isRiderOnline(rider) ? "Online now" : "Offline"}</span>
                                             </div>
-                                            <p className="mt-3 text-sm text-[#ababab]">Area: {rider.area || "Not set"} · {Number(rider.activeCount) || 0}/5 active orders</p>
+                                            <p className="mt-3 text-sm text-text-3">Area: {rider.area || "Not set"} · {Number(rider.activeCount) || 0}/5 active orders</p>
                                             <button
                                                 type="button"
                                                 disabled={riderActionUid === rider.uid
                                                     || (rider.enabled !== false && ((Number(rider.activeCount) || 0) > 0
                                                         || orders.some((order) => order.riderUid === rider.uid && ["with_rider", "on_way"].includes(order.status))))}
                                                 onClick={() => void toggleRiderAccess(rider)}
-                                                className="mt-4 rounded-[10px] border border-[#666] px-3 py-2 text-xs font-semibold hover:bg-[#3a3a3a] disabled:cursor-not-allowed disabled:opacity-40"
+                                                className="mt-4 rounded-[10px] border border-border-strong px-3 py-2 text-xs font-semibold hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40"
                                             >
                                                 {riderActionUid === rider.uid
                                                     ? "Updating..."
@@ -350,7 +355,7 @@ const Delivery = () => {
                                             </button>
                                             {rider.enabled !== false && ((Number(rider.activeCount) || 0) > 0
                                                 || orders.some((order) => order.riderUid === rider.uid && ["with_rider", "on_way"].includes(order.status))) && (
-                                                <p className="mt-2 text-xs text-[#ababab]">Finish active deliveries before removing access.</p>
+                                                <p className="mt-2 text-xs text-text-3">Finish active deliveries before removing access.</p>
                                             )}
                                         </article>
                                     ))}
@@ -363,45 +368,45 @@ const Delivery = () => {
             </div>
             {selectedOrder && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setPreviewOrder(null); }}>
-                    <section role="dialog" aria-modal="true" aria-labelledby="delivery-preview-title" className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[18px] border border-[#444] bg-[#2a2a2a] p-5 text-[#f5f5f5] shadow-2xl">
-                        <div className="flex items-start justify-between gap-4 border-b border-[#444] pb-4">
+                    <section role="dialog" aria-modal="true" aria-labelledby="delivery-preview-title" className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[18px] border border-border bg-surface-1 p-5 text-text-1 shadow-2xl">
+                        <div className="flex items-start justify-between gap-4 border-b border-border pb-4">
                             <div>
-                                <p className="text-sm uppercase tracking-[0.16em] text-[#ababab]">Delivery order</p>
+                                <p className="text-sm uppercase tracking-[0.16em] text-text-3">Delivery order</p>
                                 <h2 id="delivery-preview-title" className="mt-1 text-2xl font-semibold">#{selectedOrder.orderNumber || selectedOrder.posOrderId}</h2>
                             </div>
-                            <button type="button" onClick={() => setPreviewOrder(null)} className="rounded-full px-3 py-1 text-2xl leading-none text-[#ababab] transition-colors hover:bg-[#3a3a3a] hover:text-white" aria-label="Close preview">&times;</button>
+                            <button type="button" onClick={() => setPreviewOrder(null)} className="rounded-full px-3 py-1 text-2xl leading-none text-text-3 transition-colors hover:bg-surface-2 hover:text-solid-foreground" aria-label="Close preview">&times;</button>
                         </div>
-                        <div className="space-y-2 border-b border-[#444] py-4 text-sm">
-                            <p className="flex justify-between gap-4"><span className="text-[#ababab]">Status</span><strong>{orderStatuses[selectedOrder.status]?.label || String(selectedOrder.status || "Unknown").replaceAll("_", " ")}</strong></p>
-                            <p className="flex justify-between gap-4"><span className="text-[#ababab]">Customer</span><span className="text-right">{selectedOrder.customerName || "Not provided"}</span></p>
-                            {selectedOrder.phone && <p className="flex justify-between gap-4"><span className="text-[#ababab]">Phone</span><a href={`tel:${selectedOrder.phone}`} className="text-right underline">{selectedOrder.phone}</a></p>}
-                            <p className="flex justify-between gap-4"><span className="text-[#ababab]">Address</span><span className="max-w-[65%] text-right">{selectedOrder.address || "No address provided"}</span></p>
-                            {selectedOrder.riderName && <p className="flex justify-between gap-4"><span className="text-[#ababab]">Rider</span><span className="text-right">{selectedOrder.riderName}</span></p>}
+                        <div className="space-y-2 border-b border-border py-4 text-sm">
+                            <p className="flex justify-between gap-4"><span className="text-text-3">Status</span><strong>{orderStatuses[selectedOrder.status]?.label || String(selectedOrder.status || "Unknown").replaceAll("_", " ")}</strong></p>
+                            <p className="flex justify-between gap-4"><span className="text-text-3">Customer</span><span className="text-right">{selectedOrder.customerName || "Not provided"}</span></p>
+                            {selectedOrder.phone && <p className="flex justify-between gap-4"><span className="text-text-3">Phone</span><a href={`tel:${selectedOrder.phone}`} className="text-right underline">{selectedOrder.phone}</a></p>}
+                            <p className="flex justify-between gap-4"><span className="text-text-3">Address</span><span className="max-w-[65%] text-right">{selectedOrder.address || "No address provided"}</span></p>
+                            {selectedOrder.riderName && <p className="flex justify-between gap-4"><span className="text-text-3">Rider</span><span className="text-right">{selectedOrder.riderName}</span></p>}
                         </div>
-                        <div className="space-y-3 border-b border-[#444] py-4 text-sm">
+                        <div className="space-y-3 border-b border-border py-4 text-sm">
                             <h3 className="font-semibold">Items</h3>
                             {(selectedOrder.items || []).length === 0
-                                ? <p className="text-[#ababab]">No item details available.</p>
+                                ? <p className="text-text-3">No item details available.</p>
                                 : (selectedOrder.items || []).map((item, index) => (
                                     <p key={`${item.name}-${index}`} className="flex justify-between gap-4">
-                                        <span>{Number(item.quantity) || 0} × {item.name || "Item"}{item.note && <span className="block text-xs text-[#ababab]">{item.note}</span>}</span>
+                                        <span>{Number(item.quantity) || 0} × {item.name || "Item"}{item.note && <span className="block text-xs text-text-3">{item.note}</span>}</span>
                                     </p>
                                 ))}
-                            {selectedOrder.orderNote && <p className="border-t border-[#444] pt-3 text-[#ababab]">Note: {selectedOrder.orderNote}</p>}
+                            {selectedOrder.orderNote && <p className="border-t border-border pt-3 text-text-3">Note: {selectedOrder.orderNote}</p>}
                         </div>
-                        <div className="space-y-2 border-b border-[#444] py-4 text-sm">
-                            <p className="flex justify-between"><span className="text-[#ababab]">Order total</span><strong>{formatCurrency(selectedOrder.total)}</strong></p>
-                            <p className="flex justify-between"><span className="text-[#ababab]">Prepaid cash</span><span>{formatCurrency((Number(selectedOrder.prepaidCashPaise) || 0) / 100)}</span></p>
-                            <p className="flex justify-between"><span className="text-[#ababab]">Prepaid online</span><span>{formatCurrency((Number(selectedOrder.prepaidOnlinePaise) || 0) / 100)}</span></p>
+                        <div className="space-y-2 border-b border-border py-4 text-sm">
+                            <p className="flex justify-between"><span className="text-text-3">Order total</span><strong>{formatCurrency(selectedOrder.total)}</strong></p>
+                            <p className="flex justify-between"><span className="text-text-3">Prepaid cash</span><span>{formatCurrency((Number(selectedOrder.prepaidCashPaise) || 0) / 100)}</span></p>
+                            <p className="flex justify-between"><span className="text-text-3">Prepaid online</span><span>{formatCurrency((Number(selectedOrder.prepaidOnlinePaise) || 0) / 100)}</span></p>
                             {selectedOrder.paymentBreakdown && (
                                 <>
-                                    <p className="flex justify-between"><span className="text-[#ababab]">Rider collected cash</span><span>{formatCurrency((Number(selectedOrder.paymentBreakdown.collectedCashPaise) || 0) / 100)}</span></p>
-                                    <p className="flex justify-between"><span className="text-[#ababab]">Rider collected online</span><span>{formatCurrency((Number(selectedOrder.paymentBreakdown.collectedOnlinePaise) || 0) / 100)}</span></p>
+                                    <p className="flex justify-between"><span className="text-text-3">Rider collected cash</span><span>{formatCurrency((Number(selectedOrder.paymentBreakdown.collectedCashPaise) || 0) / 100)}</span></p>
+                                    <p className="flex justify-between"><span className="text-text-3">Rider collected online</span><span>{formatCurrency((Number(selectedOrder.paymentBreakdown.collectedOnlinePaise) || 0) / 100)}</span></p>
                                 </>
                             )}
                         </div>
-                        {selectedOrder.lastAmendment && <p className="mt-4 rounded-[10px] bg-[#352d20] p-3 text-sm text-[#ffe0a6]">Order updated after pickup. Revised total: {formatCurrency(selectedOrder.lastAmendment.newTotalPaise / 100)}.</p>}
-                        <button type="button" onClick={() => setPreviewOrder(null)} className="mt-5 w-full rounded-[10px] bg-[#d3d3d3] px-4 py-3 text-sm font-semibold text-[#1a1a1a] transition-colors hover:bg-white">Close preview</button>
+                        {selectedOrder.lastAmendment && <p className="mt-4 rounded-[10px] bg-warning-soft p-3 text-sm text-warning-text">Order updated after pickup. Revised total: {formatCurrency(selectedOrder.lastAmendment.newTotalPaise / 100)}.</p>}
+                        <button type="button" onClick={() => setPreviewOrder(null)} className="mt-5 w-full rounded-[10px] bg-accent px-4 py-3 text-sm font-semibold text-ink transition-colors hover:bg-accent-hover">Close preview</button>
                     </section>
                 </div>
             )}

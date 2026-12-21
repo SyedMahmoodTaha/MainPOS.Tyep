@@ -1,6 +1,13 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("tyepDesktop", {
+    logRendererError: (error) => ipcRenderer.invoke("tyep:log-renderer-error", error),
+    onAppError: (callback) => {
+        const listener = (_event, error) => callback(error);
+        ipcRenderer.on("tyep:app-error", listener);
+        return () => ipcRenderer.removeListener("tyep:app-error", listener);
+    },
+    readClipboardText: () => ipcRenderer.invoke("tyep:read-clipboard-text"),
     authenticate: (credentials) => ipcRenderer.invoke("tyep:authenticate", credentials),
     getAccountSetupStatus: () => ipcRenderer.invoke("tyep:get-account-setup-status"),
     createInitialAdmin: (account) => ipcRenderer.invoke("tyep:create-initial-admin", account),
@@ -31,6 +38,8 @@ contextBridge.exposeInMainWorld("tyepDesktop", {
     setUsers: (users) => ipcRenderer.invoke("tyep:set-users", users),
     printOrder: (payload) => ipcRenderer.invoke("tyep:print-order", payload),
     getPrinters: () => ipcRenderer.invoke("tyep:get-printers"),
+    getPerformanceSettings: () => ipcRenderer.invoke("tyep:get-performance-settings"),
+    setPerformanceSettings: (settings) => ipcRenderer.invoke("tyep:set-performance-settings", settings),
     getPrinterSettings: () => ipcRenderer.invoke("tyep:get-printer-settings"),
     setPrinterSettings: (settings) => ipcRenderer.invoke("tyep:set-printer-settings", settings),
     openLastPrintPicture: () => ipcRenderer.invoke("tyep:open-last-print-picture"),
@@ -41,6 +50,8 @@ contextBridge.exposeInMainWorld("tyepDesktop", {
     saveTables: (tables) => ipcRenderer.invoke("tyep:save-tables", tables),
     getOrders: () => ipcRenderer.invoke("tyep:get-orders"),
     saveOrders: (orders) => ipcRenderer.invoke("tyep:save-orders", orders),
+    getHeldOrders: () => ipcRenderer.invoke("tyep:get-held-orders"),
+    saveHeldOrders: (heldOrders) => ipcRenderer.invoke("tyep:save-held-orders", heldOrders),
     onOrdersSynced: (callback) => {
         const listener = (_event, orders) => callback(orders);
         ipcRenderer.on("tyep:orders-synced", listener);

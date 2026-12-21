@@ -9,6 +9,8 @@ import {
     saveManageableUsers,
     saveShopStaff,
 } from "../utils/auth";
+import { requestConfirmation } from "../utils/interactions";
+import LoadingSkeleton from "../components/shared/LoadingSkeleton";
 
 const emptyProfile = { photo: "", phone: "", address: "", email: "", emergencyContact: "", notes: "" };
 const emptyNewStaff = { memberType: "pos-user", name: "", username: "", password: "", role: "Cashier", jobTitle: "" };
@@ -55,7 +57,7 @@ const Staff = () => {
             });
             setMessage("");
         } catch (error) {
-            setMessage(`Could not load team members: ${error.message}`);
+            setMessage(`Could not load team members: ${error.message}. Refresh this page to try again.`);
         } finally {
             setIsLoading(false);
         }
@@ -132,7 +134,7 @@ const Staff = () => {
             await loadStaff();
             setMessage("Member profile saved.");
         } catch (error) {
-            setMessage(`Could not save member profile: ${error.message}`);
+            setMessage(`Could not save member profile: ${error.message}. Try saving again.`);
         } finally {
             setIsSaving(false);
         }
@@ -183,7 +185,7 @@ const Staff = () => {
             setSelectedId(newIdentity);
             setMessage(newStaff.memberType === "pos-user" ? "POS user created." : "Shop staff profile created.");
         } catch (error) {
-            setMessage(`Could not create member: ${error.message}`);
+            setMessage(`Could not create member: ${error.message}. Try again.`);
         } finally {
             setIsSaving(false);
         }
@@ -203,7 +205,13 @@ const Staff = () => {
                 return;
             }
         }
-        if (!window.confirm(`Delete ${selectedStaff.name}'s ${selectedStaff.memberType === "pos-user" ? "POS account" : "staff profile"}?`)) return;
+        const confirmed = await requestConfirmation({
+            title: "Remove this member?",
+            message: `Delete ${selectedStaff.name}'s ${selectedStaff.memberType === "pos-user" ? "POS account" : "staff profile"}?`,
+            confirmLabel: "Remove member",
+            tone: "danger",
+        });
+        if (!confirmed) return;
         setIsSaving(true);
         try {
             if (selectedStaff.memberType === "shop-staff") {
@@ -244,25 +252,25 @@ const Staff = () => {
     const memberTypeLabel = (member) => member.memberType === "pos-user" ? member.role : member.jobTitle;
 
     return (
-        <main className="staff-users-page min-h-screen bg-[#1f1f1f] px-4 py-6 text-[#f5f5f5] sm:px-6">
+        <main className="staff-users-page min-h-screen bg-surface-0 px-4 py-6 text-text-1 sm:px-6">
             <div className="mx-auto max-w-6xl">
                 <header className="mb-8 flex items-center gap-4">
-                    <Link to={backPath} aria-label={backPath === "/more-settings" ? "Back to More Settings" : "Back to home"} className="rounded-full p-3 text-[#d3d3d3] hover:bg-[#d3d3d3] hover:text-[#1a1a1a]">
+                    <Link to={backPath} aria-label={backPath === "/more-settings" ? "Back to More Settings" : "Back to home"} className="rounded-full p-3 text-text-2 hover:bg-accent hover:text-ink">
                         <FaArrowLeft />
                     </Link>
                     <div>
-                        <p className="text-sm uppercase tracking-[0.2em] text-[#ababab]">{isAdmin ? "Team administration" : "Team directory"}</p>
+                        <p className="text-sm uppercase tracking-[0.2em] text-text-3">{isAdmin ? "Team administration" : "Team directory"}</p>
                         <h1 className="text-3xl font-semibold">Staff &amp; Users</h1>
                     </div>
                 </header>
 
                 <div className="grid gap-5 lg:grid-cols-[18rem_minmax(0,1fr)]">
-                    <section className="rounded-[20px] bg-[#2a2a2a] p-4">
+                    <section className="rounded-[20px] bg-surface-1 p-4">
                         <div className="mb-3 flex items-center justify-between gap-2">
                             <h2 className="font-semibold">Team</h2>
-                            {isAdmin && <button type="button" onClick={() => setShowNewStaff((visible) => !visible)} className="rounded-[9px] bg-[#d3d3d3] px-3 py-2 text-xs font-semibold text-[#1a1a1a]">{showNewStaff ? "Cancel" : "Add member"}</button>}
+                            {isAdmin && <button type="button" onClick={() => setShowNewStaff((visible) => !visible)} className="rounded-[9px] bg-accent px-3 py-2 text-xs font-semibold text-ink">{showNewStaff ? "Cancel" : "Add member"}</button>}
                         </div>
-                        <div className="mb-3 grid grid-cols-3 gap-1 rounded-[10px] bg-[#1f1f1f] p-1 text-[11px]">
+                        <div className="mb-3 grid grid-cols-3 gap-1 rounded-[10px] bg-surface-0 p-1 text-[11px]">
                             {[
                                 ["all", "All"],
                                 ["pos-user", "POS users"],
@@ -272,30 +280,30 @@ const Staff = () => {
                                     setFilter(value);
                                     const nextMember = members.find((member) => value === "all" || member.memberType === value);
                                     setSelectedId(nextMember ? identity(nextMember) : "");
-                                }} className={`rounded-[7px] px-1 py-2 ${filter === value ? "staff-filter-active bg-[#d3d3d3] font-semibold text-[#1a1a1a]" : "text-[#ababab]"}`}>{label}</button>
+                                }} className={`rounded-[7px] px-1 py-2 ${filter === value ? "staff-filter-active bg-accent font-semibold text-ink" : "text-text-3"}`}>{label}</button>
                             ))}
                         </div>
                         <div className="space-y-2">
-                            {isLoading ? <p className="p-3 text-sm text-[#ababab]">Loading team...</p> : visibleMembers.map((member) => (
-                                <button key={identity(member)} type="button" onClick={() => setSelectedId(identity(member))} className={`flex w-full items-center gap-3 rounded-[12px] p-3 text-left ${identity(member) === identity(selectedStaff || {}) ? "bg-[#444]" : "bg-[#1f1f1f] hover:bg-[#353535]"}`}>
+                            {isLoading ? <LoadingSkeleton label="Loading team members" rows={3} className="p-3" /> : visibleMembers.map((member) => (
+                                <button key={identity(member)} type="button" onClick={() => setSelectedId(identity(member))} className={`flex w-full items-center gap-3 rounded-[12px] p-3 text-left ${identity(member) === identity(selectedStaff || {}) ? "bg-surface-3" : "bg-surface-0 hover:bg-surface-hover"}`}>
                                     {member.staffProfile?.photo
                                         ? <img src={member.staffProfile.photo} alt="" className="size-10 rounded-full object-cover" />
-                                        : <span className="flex size-10 items-center justify-center rounded-full bg-[#3a3a3a] text-[#ababab]"><FaUser /></span>}
+                                        : <span className="flex size-10 items-center justify-center rounded-full bg-surface-2 text-text-3"><FaUser /></span>}
                                     <span className="min-w-0">
                                         <span className="block truncate text-sm font-medium">{member.name}</span>
-                                        <span className="block truncate text-xs text-[#ababab]">{member.memberType === "pos-user" ? "POS user" : memberTypeLabel(member)}{member.memberType === "pos-user" ? ` · @${member.username}` : ""}</span>
+                                        <span className="block truncate text-xs text-text-3">{member.memberType === "pos-user" ? "POS user" : memberTypeLabel(member)}{member.memberType === "pos-user" ? ` · @${member.username}` : ""}</span>
                                     </span>
                                 </button>
                             ))}
-                            {!isLoading && visibleMembers.length === 0 && <p className="p-3 text-sm text-[#ababab]">No members in this section yet.</p>}
+                            {!isLoading && visibleMembers.length === 0 && <p className="p-3 text-sm text-text-3">No members in this section yet.</p>}
                         </div>
                     </section>
 
                     <div className="space-y-5">
-                        {showNewStaff && isAdmin && <form onSubmit={addStaff} className="rounded-[20px] bg-[#2a2a2a] p-5">
+                        {showNewStaff && isAdmin && <form onSubmit={addStaff} className="rounded-[20px] bg-surface-1 p-5">
                             <h2 className="mb-4 text-lg font-semibold">Create a team profile</h2>
                             <div className="grid gap-3 sm:grid-cols-2">
-                                <label className="grid gap-1 text-sm text-[#ababab] sm:col-span-2">Profile type
+                                <label className="grid gap-1 text-sm text-text-3 sm:col-span-2">Profile type
                                     <select value={newStaff.memberType} onChange={(event) => setNewStaff({ ...newStaff, memberType: event.target.value })} className="field">
                                         <option value="pos-user">POS user — can sign in</option>
                                         <option value="shop-staff">Shop staff — no POS login</option>
@@ -310,23 +318,23 @@ const Staff = () => {
                                     </select>
                                 </> : <input required value={newStaff.jobTitle} onChange={(event) => setNewStaff({ ...newStaff, jobTitle: event.target.value })} placeholder="Job title (e.g. Pizza Master)" className="field sm:col-span-2" />}
                             </div>
-                            <button disabled={isSaving} className="mt-4 rounded-[10px] bg-[#d3d3d3] px-4 py-2 text-sm font-semibold text-[#1a1a1a]">Create profile</button>
+                            <button disabled={isSaving} className="mt-4 rounded-[10px] bg-accent px-4 py-2 text-sm font-semibold text-ink">Create profile</button>
                         </form>}
 
-                        {selectedStaff && draft && <form onSubmit={saveStaff} className="rounded-[20px] bg-[#2a2a2a] p-5">
+                        {selectedStaff && draft && <form onSubmit={saveStaff} className="rounded-[20px] bg-surface-1 p-5">
                             <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
                                 <div>
                                     <h2 className="text-xl font-semibold">{selectedStaff.name}</h2>
-                                    <p className="text-sm text-[#ababab]">{selectedStaff.memberType === "pos-user" ? `POS user · ${selectedStaff.role} · @${selectedStaff.username}` : `${selectedStaff.jobTitle} · Shop staff`}</p>
+                                    <p className="text-sm text-text-3">{selectedStaff.memberType === "pos-user" ? `POS user · ${selectedStaff.role} · @${selectedStaff.username}` : `${selectedStaff.jobTitle} · Shop staff`}</p>
                                 </div>
-                                {isAdmin && <button type="button" disabled={isSaving} onClick={() => void deleteStaff()} className="flex size-10 items-center justify-center rounded-[10px] text-[#f08080] hover:bg-[#f08080] hover:text-[#1a1a1a]" aria-label={`Delete ${selectedStaff.name}`}><FaTrashCan /></button>}
+                                {isAdmin && <button type="button" disabled={isSaving} onClick={() => void deleteStaff()} className="flex size-10 items-center justify-center rounded-[10px] text-danger hover:bg-danger hover:text-solid-foreground" aria-label={`Delete ${selectedStaff.name}`}><FaTrashCan /></button>}
                             </div>
 
                             <div className="mb-5 flex items-center gap-4">
                                 {draft.staffProfile.photo
                                     ? <img src={draft.staffProfile.photo} alt={`${selectedStaff.name} profile`} className="size-20 rounded-full object-cover" />
-                                    : <span className="flex size-20 items-center justify-center rounded-full bg-[#3a3a3a] text-2xl text-[#ababab]"><FaUser /></span>}
-                                {isAdmin && <label className="inline-flex cursor-pointer items-center gap-2 rounded-[10px] border border-[#555] px-3 py-2 text-sm text-[#d3d3d3] hover:bg-[#3a3a3a]">
+                                    : <span className="flex size-20 items-center justify-center rounded-full bg-surface-2 text-2xl text-text-3"><FaUser /></span>}
+                                {isAdmin && <label className="inline-flex cursor-pointer items-center gap-2 rounded-[10px] border border-border-strong px-3 py-2 text-sm text-text-2 hover:bg-surface-2">
                                     <FaCamera /> {draft.staffProfile.photo ? "Change photo" : "Add photo"}
                                     <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(event) => setPhoto(event.target.files?.[0])} />
                                 </label>}
@@ -334,24 +342,31 @@ const Staff = () => {
 
                             <div className="grid gap-3 sm:grid-cols-2">
                                 {isAdmin && <>
-                                    <label className="grid gap-1 text-sm text-[#ababab]">Full name<input required value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} className="field" /></label>
+                                    <label className="grid gap-1 text-sm text-text-3">Full name<input required value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} className="field" /></label>
                                     {selectedStaff.memberType === "pos-user" ? <>
-                                        <label className="grid gap-1 text-sm text-[#ababab]">Username<input required value={draft.username} onChange={(event) => setDraft({ ...draft, username: event.target.value })} className="field" /></label>
-                                        <label className="grid gap-1 text-sm text-[#ababab]">Role<select value={draft.role} onChange={(event) => setDraft({ ...draft, role: event.target.value })} className="field"><option>Admin</option><option>Manager</option><option>Assistant Manager</option><option>Cashier</option></select></label>
-                                        <label className="grid gap-1 text-sm text-[#ababab]">Reset password<input type="password" autoComplete="new-password" value={draft.password} onChange={(event) => setDraft({ ...draft, password: event.target.value })} placeholder="Leave blank to keep current" className="field" /></label>
-                                    </> : <label className="grid gap-1 text-sm text-[#ababab]">Job title<input required value={draft.jobTitle} onChange={(event) => setDraft({ ...draft, jobTitle: event.target.value })} className="field" /></label>}
+                                        <label className="grid gap-1 text-sm text-text-3">Username<input required value={draft.username} onChange={(event) => setDraft({ ...draft, username: event.target.value })} className="field" /></label>
+                                        <label className="grid gap-1 text-sm text-text-3">Role<select value={draft.role} onChange={(event) => setDraft({ ...draft, role: event.target.value })} className="field"><option>Admin</option><option>Manager</option><option>Assistant Manager</option><option>Cashier</option></select></label>
+                                        <label className="grid gap-1 text-sm text-text-3">Reset password<input type="password" autoComplete="new-password" value={draft.password} onChange={(event) => setDraft({ ...draft, password: event.target.value })} placeholder="Leave blank to keep current" className="field" /></label>
+                                    </> : <label className="grid gap-1 text-sm text-text-3">Job title<input required value={draft.jobTitle} onChange={(event) => setDraft({ ...draft, jobTitle: event.target.value })} className="field" /></label>}
                                 </>}
-                                <label className="grid gap-1 text-sm text-[#ababab]">Phone number<input readOnly={!isAdmin} value={draft.staffProfile.phone} onChange={(event) => setDraft({ ...draft, staffProfile: { ...draft.staffProfile, phone: event.target.value } })} className="field" /></label>
-                                <label className="grid gap-1 text-sm text-[#ababab]">Email (optional)<input readOnly={!isAdmin} type="email" value={draft.staffProfile.email} onChange={(event) => setDraft({ ...draft, staffProfile: { ...draft.staffProfile, email: event.target.value } })} className="field" /></label>
-                                <label className="grid gap-1 text-sm text-[#ababab]">Emergency contact<input readOnly={!isAdmin} value={draft.staffProfile.emergencyContact} onChange={(event) => setDraft({ ...draft, staffProfile: { ...draft.staffProfile, emergencyContact: event.target.value } })} className="field" /></label>
-                                <label className="grid gap-1 text-sm text-[#ababab] sm:col-span-2">Address<textarea readOnly={!isAdmin} rows="2" maxLength="500" value={draft.staffProfile.address} onChange={(event) => setDraft({ ...draft, staffProfile: { ...draft.staffProfile, address: event.target.value } })} className="field resize-y" /></label>
-                                <label className="grid gap-1 text-sm text-[#ababab] sm:col-span-2">Notes<textarea readOnly={!isAdmin} rows="3" maxLength="2000" value={draft.staffProfile.notes} onChange={(event) => setDraft({ ...draft, staffProfile: { ...draft.staffProfile, notes: event.target.value } })} className="field resize-y" /></label>
+                                <label className="grid gap-1 text-sm text-text-3">Phone number<input readOnly={!isAdmin} value={draft.staffProfile.phone} onChange={(event) => setDraft({ ...draft, staffProfile: { ...draft.staffProfile, phone: event.target.value } })} className="field" /></label>
+                                <label className="grid gap-1 text-sm text-text-3">Email (optional)<input readOnly={!isAdmin} type="email" value={draft.staffProfile.email} onChange={(event) => setDraft({ ...draft, staffProfile: { ...draft.staffProfile, email: event.target.value } })} className="field" /></label>
+                                <label className="grid gap-1 text-sm text-text-3">Emergency contact<input readOnly={!isAdmin} value={draft.staffProfile.emergencyContact} onChange={(event) => setDraft({ ...draft, staffProfile: { ...draft.staffProfile, emergencyContact: event.target.value } })} className="field" /></label>
+                                <label className="grid gap-1 text-sm text-text-3 sm:col-span-2">Address<textarea readOnly={!isAdmin} rows="2" maxLength="500" value={draft.staffProfile.address} onChange={(event) => setDraft({ ...draft, staffProfile: { ...draft.staffProfile, address: event.target.value } })} className="field resize-y" /></label>
+                                <label className="grid gap-1 text-sm text-text-3 sm:col-span-2">Notes<textarea readOnly={!isAdmin} rows="3" maxLength="2000" value={draft.staffProfile.notes} onChange={(event) => setDraft({ ...draft, staffProfile: { ...draft.staffProfile, notes: event.target.value } })} className="field resize-y" /></label>
                             </div>
-                            {isAdmin && <button disabled={isSaving} className="mt-5 rounded-[10px] bg-[#d3d3d3] px-4 py-2 text-sm font-semibold text-[#1a1a1a]">Save profile</button>}
+                            {isAdmin && <button disabled={isSaving} className="mt-5 rounded-[10px] bg-accent px-4 py-2 text-sm font-semibold text-ink">Save profile</button>}
                         </form>}
                     </div>
                 </div>
-                {message && <p role="status" className="mt-4 rounded-[10px] bg-[#2a2a2a] px-4 py-3 text-sm text-[#d3d3d3]">{message}</p>}
+                {message && (
+                    <p
+                        role={message.startsWith("Could not") ? "alert" : "status"}
+                        className={`mt-4 rounded-[10px] px-4 py-3 text-sm ${message.startsWith("Could not") ? "border border-border-danger bg-danger-soft text-danger-text" : "bg-surface-1 text-text-2"}`}
+                    >
+                        {message}
+                    </p>
+                )}
             </div>
         </main>
     );

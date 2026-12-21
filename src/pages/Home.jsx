@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { FaArrowRight, FaUtensils } from "react-icons/fa6";
 import { Link } from "react-router-dom";
+import HomeClock from "../components/shared/HomeClock";
 import { getCurrentUser } from "../utils/auth";
 import { quickActionOptions, readQuickActionIds } from "../utils/quickActions";
+import { recordFirstInteractive } from "../utils/devPerfProbe";
 
 const getGreeting = (hour) => {
     if (hour >= 19) return "Night Owl";
@@ -10,27 +12,12 @@ const getGreeting = (hour) => {
     return "Good Morning";
 };
 
-const formatTime = (date) => date.toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: true,
-}).replaceAll(":", "-");
-
-const formatDate = (date) => [
-    String(date.getDate()).padStart(2, "0"),
-    String(date.getMonth() + 1).padStart(2, "0"),
-    date.getFullYear(),
-].join("-");
-
-const Home = ({ onDeliveryOpen }) => {
-    const [currentTime, setCurrentTime] = useState(new Date());
+const Home = () => {
     const currentUser = getCurrentUser();
     const [quickActionIds] = useState(readQuickActionIds);
 
     useEffect(() => {
-        const timer = setInterval(() => setCurrentTime(new Date()), 1000);
-        return () => clearInterval(timer);
+        recordFirstInteractive();
     }, []);
 
     const actions = quickActionOptions.filter(({ id, roles }) => (
@@ -38,42 +25,35 @@ const Home = ({ onDeliveryOpen }) => {
     ));
 
     return(
-    <section className="min-h-[calc(100vh-4rem)] overflow-hidden bg-[#1f1f1f] px-6 py-8 text-[#f5f5f5]">
+    <section className="min-h-[calc(100vh-4rem)] overflow-hidden bg-surface-0 px-6 py-8 text-text-1">
         <div className="mx-auto max-w-6xl">
-            <div className="flex flex-col gap-6 rounded-[24px] bg-[#2a2a2a] p-6 shadow-lg sm:flex-row sm:items-center sm:justify-between sm:p-8">
+            <div className="flex flex-col gap-6 rounded-[24px] bg-surface-1 p-6 shadow-lg sm:flex-row sm:items-center sm:justify-between sm:p-8">
                 <div>
-                    <p className="mb-2 text-sm font-medium uppercase tracking-[0.2em] text-[#ababab]">Welcome back, {currentUser?.role || "User"}</p>
-                    <h1 className="text-3xl font-semibold sm:text-4xl">{getGreeting(currentTime.getHours())}</h1>
-                    <p className="mt-2 text-[#ababab]">Ready to serve something delicious?</p>
+                    <p className="mb-2 text-sm font-medium uppercase tracking-[0.2em] text-text-3">Welcome back, {currentUser?.role || "User"}</p>
+                    <h1 className="text-3xl font-semibold sm:text-4xl">{getGreeting(new Date().getHours())}</h1>
+                    <p className="mt-2 text-text-3">Ready to serve something delicious?</p>
                 </div>
-                <div className="flex flex-col sm:items-end">
-                    <time className="text-3xl font-semibold tracking-wider text-[#d3d3d3] sm:text-4xl" dateTime={currentTime.toISOString()}>
-                        {formatTime(currentTime)}
-                    </time>
-                    <time className="mt-1 text-sm font-medium tracking-wider text-[#ababab]" dateTime={currentTime.toISOString()}>
-                        {formatDate(currentTime)}
-                    </time>
-                </div>
+                <HomeClock />
             </div>
 
             <div className="mt-8">
                 <div className="mb-4 flex items-center gap-3">
-                    <FaUtensils className="text-[#d3d3d3]" />
+                    <FaUtensils className="text-text-2" />
                     <h2 className="text-xl font-semibold">Quick Actions</h2>
                 </div>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-                    {actions.length === 0 && <p className="text-sm text-[#ababab]">No quick actions selected. Add some in Quick Action Settings.</p>}
+                    {actions.length === 0 && <p className="text-sm text-text-3">No quick actions selected. Add some in Quick Action Settings.</p>}
                     {actions.map(({ label, icon: Icon, path }) => {
-                        const actionClassName = "quick-action-card flex items-center gap-4 rounded-[20px] bg-[#2a2a2a] p-5 text-left transition-all duration-200 hover:-translate-y-1 hover:bg-[#d3d3d3] hover:text-[#1a1a1a] active:translate-y-0 active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-[#d3d3d3]";
+                        const actionClassName = "quick-action-card flex items-center gap-4 rounded-[20px] bg-surface-1 p-5 text-left transition-[transform,background-color,color] duration-100 hover:bg-surface-2 active:scale-[0.98] active:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus";
                         const actionContent = <>
-                            <span className="quick-action-icon flex size-11 items-center justify-center rounded-full bg-[#3a3a3a] text-[#f5f5f5]">
+                            <span className="quick-action-icon flex size-11 items-center justify-center rounded-full bg-surface-2 text-text-1">
                                 <Icon className="size-5" />
                             </span>
                             <span className="font-medium">{label}</span>
                         </>;
 
                         return path ? (
-                            <Link key={label} to={path} state={path === "/Tables" ? { from: "/" } : undefined} onClick={path === "/delivery" ? onDeliveryOpen : undefined} className={actionClassName}>{actionContent}</Link>
+                            <Link key={label} to={path} state={path === "/Tables" ? { from: "/" } : undefined} className={actionClassName}>{actionContent}</Link>
                         ) : (
                             <button key={label} type="button" className={actionClassName}>{actionContent}</button>
                         );
@@ -81,7 +61,7 @@ const Home = ({ onDeliveryOpen }) => {
                 </div>
                 <Link
                     to="/more-settings"
-                    className="mt-4 inline-flex items-center gap-2 rounded-lg py-2 text-sm font-medium text-[#ababab] transition-colors hover:text-[#f5f5f5] focus:outline-none focus:ring-2 focus:ring-[#d3d3d3]"
+                    className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg py-2 text-sm font-medium text-text-3 transition-colors hover:text-text-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                 >
                     <span>More Settings</span>
                     <FaArrowRight className="size-3" aria-hidden="true" />

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { FaArrowLeft, FaCamera, FaUser } from "react-icons/fa6";
 import { Link, useLocation } from "react-router-dom";
 import { getCurrentUser, getMyAccount, updateMyAccount } from "../utils/auth";
+import LoadingSkeleton from "../components/shared/LoadingSkeleton";
 
 const emptyProfile = { photo: "", phone: "", address: "", email: "", emergencyContact: "", notes: "" };
 
@@ -29,7 +30,7 @@ const MyAccount = () => {
             })
             .catch((error) => {
                 console.error("Could not load your account:", error);
-                if (active) setMessage(`Could not load your account: ${error.message}`);
+                if (active) setMessage(`Could not load your account: ${error.message}. Refresh this page to try again.`);
             })
             .finally(() => {
                 if (active) setIsLoading(false);
@@ -74,71 +75,78 @@ const MyAccount = () => {
             });
             setMessage("Account details saved.");
         } catch (error) {
-            setMessage(`Could not save account details: ${error.message}`);
+            setMessage(`Could not save account details: ${error.message}. Try saving again.`);
         } finally {
             setIsSaving(false);
         }
     };
 
     return (
-        <main className="min-h-screen bg-[#1f1f1f] px-4 py-6 text-[#f5f5f5] sm:px-6">
+        <main className="min-h-screen bg-surface-0 px-4 py-6 text-text-1 sm:px-6">
             <div className="mx-auto max-w-3xl">
                 <header className="mb-8 flex items-center gap-4">
-                    <Link to={backPath} className="rounded-full p-3 text-[#d3d3d3] hover:bg-[#d3d3d3] hover:text-[#1a1a1a]" aria-label="Back">
+                    <Link to={backPath} className="rounded-full p-3 text-text-2 hover:bg-accent hover:text-ink" aria-label="Back">
                         <FaArrowLeft />
                     </Link>
                     <div>
-                        <p className="text-sm uppercase tracking-[0.2em] text-[#ababab]">Account settings</p>
+                        <p className="text-sm uppercase tracking-[0.2em] text-text-3">Account settings</p>
                         <h1 className="text-3xl font-semibold">My Account</h1>
                     </div>
                 </header>
 
-                {isLoading ? <p className="text-sm text-[#ababab]">Loading account...</p> : account && (
-                    <form onSubmit={saveAccount} className="rounded-[20px] bg-[#2a2a2a] p-5 sm:p-7">
+                {isLoading ? <LoadingSkeleton label="Loading account" rows={5} /> : account && (
+                    <form onSubmit={saveAccount} className="rounded-[20px] bg-surface-1 p-5 sm:p-7">
                         <div className="mb-6 flex flex-wrap items-center gap-4">
                             {draft.staffProfile.photo
                                 ? <img src={draft.staffProfile.photo} alt="Your profile" className="size-20 rounded-full object-cover" />
-                                : <span className="flex size-20 items-center justify-center rounded-full bg-[#3a3a3a] text-2xl text-[#ababab]"><FaUser /></span>}
-                            <label className="inline-flex cursor-pointer items-center gap-2 rounded-[10px] border border-[#555] px-3 py-2 text-sm text-[#d3d3d3] hover:bg-[#3a3a3a]">
+                                : <span className="flex size-20 items-center justify-center rounded-full bg-surface-2 text-2xl text-text-3"><FaUser /></span>}
+                            <label className="inline-flex cursor-pointer items-center gap-2 rounded-[10px] border border-border-strong px-3 py-2 text-sm text-text-2 hover:bg-surface-2">
                                 <FaCamera /> {draft.staffProfile.photo ? "Change photo" : "Add profile photo"}
                                 <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(event) => setPhoto(event.target.files?.[0])} />
                             </label>
                         </div>
 
                         <div className="mb-5 grid gap-3 sm:grid-cols-2">
-                            <label className="grid gap-1 text-sm text-[#ababab]">Username
+                            <label className="grid gap-1 text-sm text-text-3">Username
                                 <input value={account.username} readOnly className="field opacity-70" />
                             </label>
-                            <label className="grid gap-1 text-sm text-[#ababab]">Role
+                            <label className="grid gap-1 text-sm text-text-3">Role
                                 <input value={account.role} readOnly className="field opacity-70" />
                             </label>
                         </div>
                         <div className="grid gap-3 sm:grid-cols-2">
-                            <label className="grid gap-1 text-sm text-[#ababab] sm:col-span-2">Full name
+                            <label className="grid gap-1 text-sm text-text-3 sm:col-span-2">Full name
                                 <input required maxLength="120" value={draft.name} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} className="field" />
                             </label>
-                            <label className="grid gap-1 text-sm text-[#ababab]">Phone number
+                            <label className="grid gap-1 text-sm text-text-3">Phone number
                                 <input maxLength="50" type="tel" value={draft.staffProfile.phone} onChange={(event) => updateProfileField("phone", event.target.value)} className="field" />
                             </label>
-                            <label className="grid gap-1 text-sm text-[#ababab]">Email
+                            <label className="grid gap-1 text-sm text-text-3">Email
                                 <input maxLength="254" type="email" value={draft.staffProfile.email} onChange={(event) => updateProfileField("email", event.target.value)} className="field" />
                             </label>
-                            <label className="grid gap-1 text-sm text-[#ababab]">Emergency contact
+                            <label className="grid gap-1 text-sm text-text-3">Emergency contact
                                 <input maxLength="200" value={draft.staffProfile.emergencyContact} onChange={(event) => updateProfileField("emergencyContact", event.target.value)} className="field" />
                             </label>
-                            <label className="grid gap-1 text-sm text-[#ababab] sm:col-span-2">Address
+                            <label className="grid gap-1 text-sm text-text-3 sm:col-span-2">Address
                                 <textarea rows="3" maxLength="500" value={draft.staffProfile.address} onChange={(event) => updateProfileField("address", event.target.value)} className="field resize-y" />
                             </label>
-                            <label className="grid gap-1 text-sm text-[#ababab] sm:col-span-2">New password (leave blank to keep current)
+                            <label className="grid gap-1 text-sm text-text-3 sm:col-span-2">New password (leave blank to keep current)
                                 <input type="password" autoComplete="new-password" maxLength="256" value={draft.password} onChange={(event) => setDraft((current) => ({ ...current, password: event.target.value }))} className="field" />
                             </label>
                         </div>
-                        <button disabled={isSaving} className="mt-5 rounded-[10px] bg-[#d3d3d3] px-4 py-2 text-sm font-semibold text-[#1a1a1a] disabled:opacity-60">
+                        <button disabled={isSaving} className="mt-5 rounded-[10px] bg-accent px-4 py-2 text-sm font-semibold text-ink disabled:opacity-60">
                             {isSaving ? "Saving..." : "Save account"}
                         </button>
                     </form>
                 )}
-                {message && <p role="status" className="mt-4 rounded-[10px] bg-[#2a2a2a] px-4 py-3 text-sm text-[#d3d3d3]">{message}</p>}
+                {message && (
+                    <p
+                        role={message.startsWith("Could not") ? "alert" : "status"}
+                        className={`mt-4 rounded-[10px] px-4 py-3 text-sm ${message.startsWith("Could not") ? "border border-border-danger bg-danger-soft text-danger-text" : "bg-surface-1 text-text-2"}`}
+                    >
+                        {message}
+                    </p>
+                )}
             </div>
         </main>
     );

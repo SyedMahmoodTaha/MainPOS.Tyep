@@ -20,6 +20,7 @@ import {
     setDoc,
 } from "firebase/firestore";
 import { isDeliveryEnabled } from "./deliverySettings";
+import { readCachedOrders } from "./orderCache";
 
 const config = {
     apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -280,13 +281,11 @@ export const startDeliveryOrderSync = () => {
     const publish = (event) => {
         if (!signedInManager || !isDeliveryEnabled()) return;
         try {
-            const orders = JSON.parse(localStorage.getItem("tyep-orders-v2") || "[]");
+            const orders = readCachedOrders();
             const orderId = event?.detail?.orderId;
-            const ordersToSync = Array.isArray(orders)
-                ? orderId === undefined
-                    ? orders.filter((order) => order.orderType === "Delivery" && order.status !== "completed")
-                    : orders.filter((order) => String(order.id) === String(orderId))
-                : [];
+            const ordersToSync = orderId === undefined
+                ? orders.filter((order) => order.orderType === "Delivery" && order.status !== "completed")
+                : orders.filter((order) => String(order.id) === String(orderId));
             void syncDeliveryOrders(ordersToSync)
                 .catch((error) => {
                     console.error("Could not sync delivery orders to the cloud:", error);

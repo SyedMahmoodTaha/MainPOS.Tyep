@@ -30,11 +30,22 @@ const Settings = () => {
         printMethod: "direct",
     });
     const [message, setMessage] = useState("");
+    const [performanceSettings, setPerformanceSettings] = useState({ disableHardwareAcceleration: false });
+    const [performanceMessage, setPerformanceMessage] = useState("");
+    const [savingPerformance, setSavingPerformance] = useState(false);
     const [advanced, setAdvanced] = useState(false);
     const [failedTestDestination, setFailedTestDestination] = useState("");
     const [failedTestAction, setFailedTestAction] = useState("bill");
 
     useEffect(() => {
+        if (window.tyepDesktop?.getPerformanceSettings) {
+            void window.tyepDesktop.getPerformanceSettings()
+                .then(setPerformanceSettings)
+                .catch((error) => {
+                    console.error("Could not load performance settings:", error);
+                    setPerformanceMessage(`Could not load this setting: ${error.message}`);
+                });
+        }
         const loadSettings = async () => {
             if (window.tyepDesktop) {
                 try {
@@ -74,6 +85,21 @@ const Settings = () => {
 
         void loadSettings();
     }, []);
+
+    const savePerformanceSettings = async (disableHardwareAcceleration) => {
+        setSavingPerformance(true);
+        setPerformanceMessage("");
+        try {
+            const saved = await window.tyepDesktop.setPerformanceSettings({ disableHardwareAcceleration });
+            setPerformanceSettings(saved);
+            setPerformanceMessage("Saved. Restart Tyep POS for this change to take effect.");
+        } catch (error) {
+            console.error("Could not save performance settings:", error);
+            setPerformanceMessage(`Could not save this setting: ${error.message}`);
+        } finally {
+            setSavingPerformance(false);
+        }
+    };
 
     const saveSettings = async (event) => {
         event.preventDefault();
@@ -160,21 +186,21 @@ const Settings = () => {
     };
 
     return (
-        <main className="min-h-screen bg-[#1f1f1f] px-4 py-6 text-[#f5f5f5] sm:px-6">
+        <main className="min-h-screen bg-surface-0 px-4 py-6 text-text-1 sm:px-6">
             <div className="mx-auto max-w-2xl">
-                <div className="mb-8 flex items-center gap-4"><Link to="/" className="rounded-full p-3 text-[#d3d3d3] hover:bg-[#d3d3d3] hover:text-[#1a1a1a]" aria-label="Back to home"><FaArrowLeft /></Link><div><p className="text-sm uppercase tracking-[0.2em] text-[#ababab]">Desktop setup</p><h1 className="text-3xl font-semibold">Printer settings</h1></div></div>
-                <form onSubmit={saveSettings} className="rounded-[24px] bg-[#2a2a2a] p-6 shadow-lg">
-                    <div className="mb-6 flex items-center gap-3"><FaPrint className="text-[#d3d3d3]" /><p className="text-[#ababab]">Choose an installed printer or enter a network printer IP.</p></div>
+                <div className="mb-8 flex items-center gap-4"><Link to="/" className="rounded-full p-3 text-text-2 hover:bg-accent hover:text-ink" aria-label="Back to home"><FaArrowLeft /></Link><div><p className="text-sm uppercase tracking-[0.2em] text-text-3">Desktop setup</p><h1 className="text-3xl font-semibold">Printer settings</h1></div></div>
+                <form onSubmit={saveSettings} className="rounded-[24px] bg-surface-1 p-6 shadow-lg">
+                    <div className="mb-6 flex items-center gap-3"><FaPrint className="text-text-2" /><p className="text-text-3">Choose an installed printer or enter a network printer IP.</p></div>
                     {["kitchen", "cashier"].map((destination) => {
                         const isSaved = Boolean(settings[destination] && (typeof settings[destination] === "object" ? settings[destination].host : settings[destination].trim()));
                         return (
-                            <div key={destination} className="mb-5 grid gap-2 text-sm font-medium capitalize text-[#ababab]">
+                            <div key={destination} className="mb-5 grid gap-2 text-sm font-medium capitalize text-text-3">
                                 <label className="grid gap-2">
                                     {destination} printer
                                     <select
                                         value={typeof settings[destination] === "object" ? "ip" : "system"}
                                         onChange={(event) => setSettings((current) => ({ ...current, [destination]: event.target.value === "ip" ? { type: "ip", host: "", port: 9100 } : "" }))}
-                                        className="rounded-[12px] border border-[#444] bg-[#1f1f1f] px-3 py-3 text-[#f5f5f5] outline-none focus:border-[#d3d3d3]"
+                                        className="rounded-[12px] border border-border bg-surface-0 px-3 py-3 text-text-1 outline-none focus:border-border-accent"
                                     >
                                         <option value="system">Installed printer</option>
                                         <option value="ip">Network printer IP</option>
@@ -182,11 +208,11 @@ const Settings = () => {
                                 </label>
                                 {typeof settings[destination] === "object" ? (
                                     <div className="grid grid-cols-[1fr_6rem] gap-2">
-                                        <input required placeholder="192.168.1.50" value={settings[destination].host} onChange={(event) => setSettings((current) => ({ ...current, [destination]: { ...current[destination], host: event.target.value.trim() } }))} className="rounded-[12px] border border-[#444] bg-[#1f1f1f] px-3 py-3 text-[#f5f5f5] outline-none" />
-                                        <input required type="text" inputMode="numeric" placeholder="9100" value={settings[destination].port} onChange={(event) => setSettings((current) => ({ ...current, [destination]: { ...current[destination], port: Number(event.target.value) || 9100 } }))} className="rounded-[12px] border border-[#444] bg-[#1f1f1f] px-3 py-3 text-[#f5f5f5] outline-none" />
+                                        <input required placeholder="192.168.1.50" value={settings[destination].host} onChange={(event) => setSettings((current) => ({ ...current, [destination]: { ...current[destination], host: event.target.value.trim() } }))} className="rounded-[12px] border border-border bg-surface-0 px-3 py-3 text-text-1 outline-none" />
+                                        <input required type="text" inputMode="numeric" placeholder="9100" value={settings[destination].port} onChange={(event) => setSettings((current) => ({ ...current, [destination]: { ...current[destination], port: Number(event.target.value) || 9100 } }))} className="rounded-[12px] border border-border bg-surface-0 px-3 py-3 text-text-1 outline-none" />
                                     </div>
                                 ) : (
-                                    <select value={settings[destination]} onChange={(event) => setSettings((current) => ({ ...current, [destination]: event.target.value }))} className="rounded-[12px] border border-[#444] bg-[#1f1f1f] px-3 py-3 text-[#f5f5f5] outline-none">
+                                    <select value={settings[destination]} onChange={(event) => setSettings((current) => ({ ...current, [destination]: event.target.value }))} className="rounded-[12px] border border-border bg-surface-0 px-3 py-3 text-text-1 outline-none">
                                         <option value="">Select installed printer</option>
                                         {printers.map((printer) => <option key={printer.name} value={printer.name}>{printer.displayName || printer.name}</option>)}
                                     </select>
@@ -199,7 +225,7 @@ const Settings = () => {
                                             ...current,
                                             dotsPerLine: { ...current.dotsPerLine, [destination]: Number(event.target.value) },
                                         }))}
-                                        className="rounded-[12px] border border-[#444] bg-[#1f1f1f] px-3 py-3 text-[#f5f5f5] outline-none"
+                                        className="rounded-[12px] border border-border bg-surface-0 px-3 py-3 text-text-1 outline-none"
                                     >
                                         <option value={576}>576 dots — 80 mm mode</option>
                                         <option value={512}>512 dots — narrower 80 mm mode</option>
@@ -207,46 +233,63 @@ const Settings = () => {
                                     </select>
                                     <span className="text-xs font-normal">Use 576 for most 80 mm printers. Match this to the printer's self-test.</span>
                                 </label>
-                                {!isSaved && <p className="text-sm font-semibold text-[#f08080]">No bill printer chosen. Select one and press Save</p>}
-                                <button type="button" onClick={() => void printTestBill(destination)} className="w-fit rounded-[10px] border border-[#555] px-4 py-2 text-sm font-semibold text-[#f5f5f5] hover:bg-[#3a3a3a]">Print test bill for {destination}</button>
+                                {!isSaved && <p className="text-sm font-semibold text-danger">No bill printer chosen. Select one and press Save</p>}
+                                <button type="button" onClick={() => void printTestBill(destination)} className="w-fit rounded-[10px] border border-border-strong px-4 py-2 text-sm font-semibold text-text-1 hover:bg-surface-2">Print test bill for {destination}</button>
                             </div>
                         );
                     })}
-                    <details open={advanced} onToggle={(event) => setAdvanced(event.currentTarget.open)} className="mt-4 rounded-[12px] border border-[#444] p-4">
+                    <details open={advanced} onToggle={(event) => setAdvanced(event.currentTarget.open)} className="mt-4 rounded-[12px] border border-border p-4">
                         <summary className="cursor-pointer font-semibold">Advanced</summary>
-                        <label className="mt-3 grid gap-2 text-sm text-[#ababab]">
+                        <label className="mt-3 grid gap-2 text-sm text-text-3">
                             Print method
-                            <select value={settings.printMethod} onChange={(event) => setSettings((current) => ({ ...current, printMethod: event.target.value }))} className="rounded-[12px] border border-[#444] bg-[#1f1f1f] px-3 py-3 text-[#f5f5f5]">
+                            <select value={settings.printMethod} onChange={(event) => setSettings((current) => ({ ...current, printMethod: event.target.value }))} className="rounded-[12px] border border-border bg-surface-0 px-3 py-3 text-text-1">
                                 <option value="direct">Direct (recommended)</option>
                                 <option value="windows">Windows driver</option>
                             </select>
                         </label>
-                        <label className="mt-4 grid gap-2 text-sm text-[#ababab]">
+                        {window.tyepDesktop?.getPerformanceSettings && (
+                            <fieldset className="mt-4 rounded-[12px] border border-border p-3">
+                                <legend className="px-1 text-sm font-semibold text-text-2">Performance</legend>
+                                <label className="flex min-h-11 items-center gap-3 text-sm text-text-2">
+                                    <input
+                                        type="checkbox"
+                                        checked={performanceSettings.disableHardwareAcceleration}
+                                        disabled={savingPerformance}
+                                        onChange={(event) => void savePerformanceSettings(event.target.checked)}
+                                        className="size-4"
+                                    />
+                                    Disable hardware acceleration
+                                </label>
+                                <p className="mt-1 text-xs text-text-3">Try this if the screen flickers or feels slow. Restart Tyep POS to apply it.</p>
+                                {performanceMessage && <p className="mt-2 text-sm text-text-3" role="status">{performanceMessage}</p>}
+                            </fieldset>
+                        )}
+                        <label className="mt-4 grid gap-2 text-sm text-text-3">
                             Print darkness: {settings.printDarkness}
                             <input type="range" min="0" max="100" value={settings.printDarkness} onChange={(event) => setSettings((current) => ({ ...current, printDarkness: Number(event.target.value) }))} />
                             <span className="text-xs">This changes the software's black-and-white conversion. Printer hardware density is controlled by DIP switch SW-3.</span>
                         </label>
-                        <label className="mt-4 grid gap-2 text-sm text-[#ababab]">
+                        <label className="mt-4 grid gap-2 text-sm text-text-3">
                             Logo darkness: {settings.logoDarkness}
                             <input type="range" min="0" max="100" value={settings.logoDarkness} onChange={(event) => setSettings((current) => ({ ...current, logoDarkness: Number(event.target.value) }))} />
                             <span className="text-xs">Thermal printers turn PNGs into black dots. Use a simple logo with a transparent or white background; this setting adjusts gray details but cannot remove a solid background.</span>
                         </label>
                     </details>
-                    <details className="mt-4 rounded-[12px] border border-[#444] p-4">
+                    <details className="mt-4 rounded-[12px] border border-border p-4">
                         <summary className="cursor-pointer font-semibold">Printer diagnosis (ATPOS HL300)</summary>
-                        <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-[#ababab]">
+                        <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-text-3">
                             <li>Turn the printer off. Hold FEED while turning it on; release FEED after about five seconds. Keep the self-test slip and check its printing width and density.</li>
                             <li>On the bottom switches, SW-3 ON means high density. SW-6 ON is the 80 mm mode. SW-5 selects 42 or 48 characters per line; use the manual and self-test to identify the selected value.</li>
                             <li>For Direct printing, select the correct Windows printer entry. “Generic / Text Only” is acceptable; the vendor graphics driver is not required.</li>
                             <li>If nothing prints, check that the printer is online, the selected Windows port is correct, and there are no duplicate printer entries.</li>
                         </ol>
                     </details>
-                    <button type="button" onClick={() => void openLastPrintPicture()} className="mt-4 rounded-[12px] border border-[#555] px-4 py-3 text-sm font-semibold text-[#f5f5f5] hover:bg-[#3a3a3a]">Open last printed bill picture</button>
-                    <button type="button" onClick={() => void printTestSheet()} className="mt-3 rounded-[12px] border border-[#555] px-4 py-3 text-sm font-semibold text-[#f5f5f5] hover:bg-[#3a3a3a]">Print test sheet</button>
-                    <Link to="/bill-printing-preferences" className="mt-6 flex items-center gap-3 rounded-[14px] border border-[#444] bg-[#1f1f1f] px-4 py-4 text-sm font-semibold text-[#f5f5f5] transition-colors hover:bg-[#3a3a3a]"><FaReceipt className="text-[#d3d3d3]" /><span><span className="block">Bill printing preference</span><span className="mt-1 block text-xs font-normal text-[#ababab]">Choose the bill layout</span></span></Link>
-                    <div className="mt-6 flex flex-col gap-3 sm:flex-row"><button type="submit" className="rounded-[12px] bg-[#d3d3d3] px-5 py-3 font-semibold text-[#1a1a1a] hover:bg-white">Save printer settings</button></div>
-                    {message && <p className={`mt-4 text-sm ${failedTestDestination ? "text-[#f08080]" : "text-[#a7d7a7]"}`}>{message}</p>}
-                    {failedTestDestination && <button type="button" onClick={() => void (failedTestAction === "sheet" ? printTestSheet() : printTestBill(failedTestDestination))} className="mt-3 rounded-[12px] border border-[#f08080] px-4 py-2 text-sm font-semibold text-[#f08080]">Retry print</button>}
+                    <button type="button" onClick={() => void openLastPrintPicture()} className="mt-4 rounded-[12px] border border-border-strong px-4 py-3 text-sm font-semibold text-text-1 hover:bg-surface-2">Open last printed bill picture</button>
+                    <button type="button" onClick={() => void printTestSheet()} className="mt-3 rounded-[12px] border border-border-strong px-4 py-3 text-sm font-semibold text-text-1 hover:bg-surface-2">Print test sheet</button>
+                    <Link to="/bill-printing-preferences" className="mt-6 flex items-center gap-3 rounded-[14px] border border-border bg-surface-0 px-4 py-4 text-sm font-semibold text-text-1 transition-colors hover:bg-surface-2"><FaReceipt className="text-text-2" /><span><span className="block">Bill printing preference</span><span className="mt-1 block text-xs font-normal text-text-3">Choose the bill layout</span></span></Link>
+                    <div className="mt-6 flex flex-col gap-3 sm:flex-row"><button type="submit" className="rounded-[12px] bg-accent px-5 py-3 font-semibold text-ink hover:bg-accent-hover">Save printer settings</button></div>
+                    {message && <p className={`mt-4 text-sm ${failedTestDestination ? "text-danger" : "text-success-text"}`}>{message}</p>}
+                    {failedTestDestination && <button type="button" onClick={() => void (failedTestAction === "sheet" ? printTestSheet() : printTestBill(failedTestDestination))} className="mt-3 rounded-[12px] border border-border-danger px-4 py-2 text-sm font-semibold text-danger">Retry print</button>}
                 </form>
             </div>
         </main>

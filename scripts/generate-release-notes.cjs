@@ -1,0 +1,41 @@
+const fs = require("node:fs");
+const path = require("node:path");
+
+const root = path.resolve(__dirname, "..");
+const knownIssuesPath = path.join(root, "KNOWN-ISSUES.md");
+if (!fs.existsSync(knownIssuesPath)) {
+  throw new Error("KNOWN-ISSUES.md is missing. Generate the test report before publishing.");
+}
+
+const knownIssues = fs.readFileSync(knownIssuesPath, "utf8");
+const failureCount = knownIssues.match(/\*\*Failing test count:\*\*\s*(\d+)/)?.[1] || "unknown";
+const failureSection = knownIssues.match(/## Failed tests and user-visible impact\n([\s\S]*?)(?=\n## |\s*$)/)?.[1]?.trim();
+const visibleIssues = failureSection && !failureSection.includes("| None recorded |")
+  ? failureSection.split(/\r?\n/).filter((line) => line.startsWith("|")).join("\n")
+  : `No failed test was recorded. Skipped and incomplete areas are documented in KNOWN-ISSUES.md.`;
+
+const notes = `## What's new in 2.4.0
+
+- Paste WhatsApp orders into billing and review the customer, items, menu matches, prices and chef notes before adding them.
+- Improved cashier order review and added more useful test results and error messages.
+- Existing order, print and sync settings are retained; verify both PCs use the same release before trading.
+
+## Known issues
+
+Failing test count: ${failureCount}
+
+${visibleIssues}
+
+See KNOWN-ISSUES.md in the test-results artifact for incomplete areas and checks not yet done.
+
+## How to update
+
+Back up %APPDATA%\\Tyep POS on both PCs. Update the host first, then test a bill and a KOT print. After those checks pass, update the client. Both PCs must be on 2.4.0.
+
+## How to go back
+
+Install the Setup of v2.3.4 from the Releases page, then restore the backup.
+`;
+
+fs.writeFileSync(path.join(root, "release-notes.md"), notes, "utf8");
+process.stdout.write(notes);

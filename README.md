@@ -4,7 +4,7 @@ Tyep POS is an Electron and React point-of-sale app for a host PC and a local-ne
 
 ## First installer and automatic updates
 
-The current release is prepared as version `2.3.1`. Existing portable users must install the NSIS Setup build once; portable builds do not contain the updater. After that, a published GitHub Release with `latest.yml` lets the installed app find future updates.
+Existing portable users must install the NSIS Setup build once; portable builds do not contain the updater. After that, a published GitHub Release with `latest.yml` lets the installed app find future updates. Before building, make sure the version in `package.json` matches both root version fields in `package-lock.json`.
 
 Before trying the installer on either real POS computer, back up the entire data folder on both PCs:
 
@@ -19,13 +19,17 @@ Install the one-time Setup on the host first, open it, and confirm the existing 
 
 On a brand-new installation with no saved users, Tyep asks you to create a private Admin name, username, and password. Existing saved accounts are not replaced. Set up the host account first; a client will receive it through the existing sync.
 
-After backing up the POS data, use **Settings > Print test bill** to check the cashier printer and paper width. The test only prints a sample and does not create a real order.
+After backing up the POS data, open **Settings > Bill printing preference**. Choose **Cashier bill** or **KOT**, then use **Print test bill** or **Print test KOT** to send the matching sample to the selected printer. These tests do not create real orders.
 
 ## Publishing a new version
 
-1. Change the version in `package.json` and the root version in `package-lock.json` (for example, from `2.3.1` to `2.3.2`), then commit and push.
-2. Push a matching tag, such as `v2.3.2`.
-3. Wait for the **Windows Release** GitHub Actions run to finish; it creates a public GitHub Release with the Setup installer and `latest.yml`.
+Pushing a `v*` tag starts the **Windows Release** workflow. It first checks that the tag exactly matches the app version, then publishes only when the Windows installer, quick tests, coverage, mutation tests, long tests, and packaged-app smoke test pass, the generated report says **PASS**, and both owner sign-offs are complete.
+
+1. Keep the version in `package.json` and both root version fields in `package-lock.json` the same. Do not choose or change the next version until the owner is ready.
+2. Before testing on either shop PC, back up the full `%APPDATA%\Tyep POS` folder on both PCs using the steps above. Test the installer and real printers only after those backups are safe.
+3. Complete the HL300 hardware test and pilot/UAT checklist, and record the owner, date, and evidence in `OWNER-SIGNOFF.json`. The automated tests and fake printers cannot complete these owner checks.
+4. Confirm the latest Windows test run is green, `TEST-REPORT.md` says **PASS**, and both owner sign-offs say **DONE**.
+5. Only then should the owner choose the version and push its matching `v*` tag. The workflow then creates the public GitHub Release with the Setup installer and `latest.yml`.
 
 The updater only checks published GitHub Releases, not Actions artifacts. Do not delete or overwrite assets from older releases. No personal access token is stored in the app; the workflow uses GitHub's built-in token.
 
@@ -39,7 +43,7 @@ Never commit `.env` files, account passwords, generated installers or POS databa
 
 ## Local development
 
-Use Node.js 20:
+Use Node.js 22, matching the Windows build workflow:
 
 ```powershell
 npm ci
@@ -54,4 +58,4 @@ Developer Mode now supports removing menu categories while moving their products
 
 The Home Quick Actions include New Order, Tables, Orders, Delivery, and Printer Settings. The mobile-first Delivery PWA, Firebase setup, rider workflow, and deployment notes are in [DAPP/README.md](./DAPP/README.md).
 
-Version 2.3.1 adds the one-time installer migration, automatic updates, safer account setup, and printer fixes without changing the POS database layout.
+Version 2.3.1 introduced the one-time installer migration, automatic updates, safer account setup, and printer fixes without changing the POS database layout.

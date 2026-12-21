@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, nativeImage, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, nativeImage, shell, Menu, session, clipboard } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
@@ -11,6 +11,7 @@ const {
     appendRawPrintFinish,
     decodeEscPosRaster,
     encodeEscPosRaster,
+    formatKotPaymentStatusLine,
     getPrintThreshold,
     getPrintableWidthMm,
     isBlankRasterBitmap,
@@ -20,8 +21,11 @@ const {
     rasterizeLogoBitmap,
     rasterBitmapToRgba,
     trimTrailingWhiteRows,
+    wrapTextByWords,
 } = require("./print-core.cjs");
 const { sendRawToWindowsPrinter } = require("./print-spooler.cjs");
+const { mergeClientOrders } = require("./order-sync.cjs");
+const { readPerformanceSettings, writePerformanceSettings } = require("./performance-settings.cjs");
 const {
     initializeDatabase,
     defaultCatalog,
@@ -33,6 +37,8 @@ const {
     saveTablesToDb,
     getOrdersFromDb,
     saveOrdersToDb,
+    getHeldOrdersFromDb,
+    saveHeldOrdersToDb,
     getCustomersFromDb,
     getCustomerByPhoneFromDb,
     updateCustomerNotesInDb,
@@ -76,6 +82,14 @@ const sharedUserDataDir = process.env.TYEP_USER_DATA
     : path.join(app.getPath("appData"), "Tyep POS");
 fs.mkdirSync(sharedUserDataDir, { recursive: true });
 if (app.getPath("userData") !== sharedUserDataDir) app.setPath("userData", sharedUserDataDir);
+
+try {
+    if (readPerformanceSettings(app.getPath("userData")).disableHardwareAcceleration) {
+        app.disableHardwareAcceleration();
+    }
+} catch (error) {
+    console.error("Could not apply the saved performance settings:", error.message);
+}
 
 const settingsPath = () => path.join(app.getPath("userData"), "printer-settings.json");
 const syncSettingsPath = () => path.join(app.getPath("userData"), "sync-settings.json");
@@ -515,7 +529,7 @@ const embedDefaultReceiptLogo = (html, logoDarkness = 75) => {
     let updatedMarkup = imageMarkup;
     const source = imageMarkup.match(/\bsrc="([^"]*)"/i)?.[1];
     if (source && !source.startsWith("data:image/")) {
-        const logoPath = path.join(app.getAppPath(), "dist", "Logo.png");
+        const logoPath = path.join(app.getAppPath(), "dist", "Logo-print.png");
         const image = nativeImage.createFromPath(logoPath);
         if (image.isEmpty()) throw new Error("The bill logo could not be loaded. Check the Logo.png file and try again.");
         updatedMarkup = updatedMarkup.replace(source, image.toDataURL());
@@ -602,7 +616,7 @@ const renderCashierHtmlToEscPos = async (html, paperWidth, pageWidthMm, hasBotto
         backgroundColor: "#ffffff",
         width: viewportWidth,
         height: 3000,
-        webPreferences: { contextIsolation: true, sandbox: true },
+        webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false },
     });
 
     try {
@@ -847,6 +861,13 @@ const createEscPosReceipt = (order, destination, template, logoDarkness) => {
         if (!String(text ?? "")) return;
         wrapText(text, Math.max(1, width - padding * 2)).forEach((line) => add(escText(line, size, shouldBold)));
     };
+    const addWrappedNote = (text, {
+        maxWidth = Math.max(1, width - padding - 2),
+        size = Math.max(10, fontSize - 2),
+        indent = padding + 2,
+    } = {}) => {
+        wrapTextByWords(text, maxWidth).forEach((line) => add(`${" ".repeat(indent)}${escText(line, size, false)}`));
+    };
     const leftRight = (left, right, options = {}) => {
         const rightLines = wrapText(right, Math.max(1, Math.min(10, width - padding - 1)));
         const leftWidth = Math.max(1, width - padding - rightLines[0].length - 1);
@@ -912,7 +933,11 @@ const createEscPosReceipt = (order, destination, template, logoDarkness) => {
                 ? "Take Away"
                 : order.orderType || "Walk-in";
         const totalQuantity = items.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
-        const itemSubtotal = items.reduce((sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 0), 0);
+        const itemSubtotal = items.reduce((sum, item) => sum + (
+            item.lineTotal !== undefined && item.lineTotal !== null && Number.isFinite(Number(item.lineTotal))
+                ? Number(item.lineTotal)
+                : Number(item.price || 0) * Number(item.quantity || 0)
+        ), 0);
 
         output.push("\x1b\x61\x01");
         if (fields.logo && template?.logoDataUrl) output.push(createEscPosLogo(template, logoDarkness));
@@ -957,9 +982,15 @@ const createEscPosReceipt = (order, destination, template, logoDarkness) => {
                     name,
                     index === 0 ? String(quantity) : "",
                     index === 0 ? String(Math.round(price)) : "",
-                    index === 0 ? String(Math.round(price * quantity)) : "",
+                    index === 0 ? String(Math.round(
+                        item.lineTotal !== undefined && item.lineTotal !== null && Number.isFinite(Number(item.lineTotal))
+                            ? Number(item.lineTotal)
+                            : price * quantity,
+                    )) : "",
                 )));
-                if (item.note && fields.note) addWrappedText(item.note, Math.max(10, fontSize - 2), false);
+                if (item.note && fields.note) {
+                    addWrappedNote(item.note, { maxWidth: Math.max(1, width - padding * 2), size: Math.max(10, fontSize - 2), indent: 0 });
+                }
             });
             if (dashLine) add(dashLine);
         }
@@ -1022,12 +1053,14 @@ const createEscPosReceipt = (order, destination, template, logoDarkness) => {
                         size: Number(template?.fontSize) || fontSize,
                     })));
                     if (item.note && fields.note) {
-                        wrapText(`${labels.note}: ${item.note}`, Math.max(1, width - padding - 2))
-                            .forEach((line) => add(`${" ".repeat(padding + 2)}${line}`));
+                        addWrappedNote(`${labels.note}: ${item.note}`, {
+                            maxWidth: Math.max(1, width - padding - 2),
+                        });
                     }
                 });
             } else if (field === "note" && order.orderNote) kotLine(`${labels.note}: ${order.orderNote}`, true);
         }
+        add(bold(formatKotPaymentStatusLine(order.paymentStatus, width)));
         const bottomFeedLines = Math.min(20, Math.max(0, Number(template?.kotBottomFeedLines ?? 0)));
         if (bottomFeedLines > 0) output.push(`\x1b\x64${String.fromCharCode(bottomFeedLines)}`);
         output.push("\x1d\x56\x00");
@@ -1053,7 +1086,10 @@ const createEscPosReceipt = (order, destination, template, logoDarkness) => {
         const rowSpacing = Math.min(3, Math.max(0, Math.round(Number(template?.rowSpacing ?? 4) / 3)));
         order.cart.forEach((item) => {
             const quantity = String(item.quantity ?? 1);
-            const amount = hasAmounts ? `₹${Math.round(item.price * item.quantity)}` : "";
+            const lineTotal = item.lineTotal !== undefined && item.lineTotal !== null && Number.isFinite(Number(item.lineTotal))
+                ? Number(item.lineTotal)
+                : item.price * item.quantity;
+            const amount = hasAmounts ? `₹${Math.round(lineTotal)}` : "";
             const quantityAndAmount = amount ? `${quantity} ${amount}` : quantity;
             const itemWidth = Math.max(1, Math.min(
                 width - quantityWidth - padding - 1,
@@ -1063,8 +1099,9 @@ const createEscPosReceipt = (order, destination, template, logoDarkness) => {
                 add(leftRight(name, index === 0 ? quantityAndAmount : ""));
             });
             if (item.note && fields.note) {
-                wrapText(`${labels.note}: ${item.note}`, Math.max(1, width - padding - 2))
-                    .forEach((line) => add(`${" ".repeat(padding + 2)}${line}`));
+                addWrappedNote(`${labels.note}: ${item.note}`, {
+                    maxWidth: Math.max(1, width - padding - 2),
+                });
             }
             for (let index = 0; index < rowSpacing; index += 1) add("");
         });
@@ -1141,11 +1178,68 @@ let syncClients = new Set();
 let syncClientDetails = new Map();
 let pendingSyncClients = new Map();
 let posWindow = null;
+let fatalErrorDialogOpen = false;
 let updateReady = false;
 let updateStatus = "idle";
 let updateAvailableVersion = "";
 let updateReleaseNotes = "";
 let lastUpdateCheckAt = null;
+
+const applicationErrorLogPath = () => path.join(sharedUserDataDir, "application-errors.log");
+const logApplicationError = (source, error) => {
+    const message = error instanceof Error ? error.message : String(error || "Unknown error");
+    const stack = error instanceof Error ? error.stack || "" : "";
+    const entry = JSON.stringify({
+        timestamp: new Date().toISOString(),
+        source,
+        message: message.slice(0, 4000),
+        stack: stack.slice(0, 16000),
+    });
+    console.error(entry);
+    try {
+        fs.appendFileSync(applicationErrorLogPath(), `${entry}\n`, "utf8");
+    } catch (writeError) {
+        console.error("Could not write application-errors.log:", writeError.message);
+    }
+};
+const notifyRendererOfError = (message) => {
+    if (posWindow && !posWindow.isDestroyed()) {
+        posWindow.webContents.send("tyep:app-error", { message });
+    }
+};
+
+process.on("uncaughtException", (error) => {
+    logApplicationError("main.uncaughtException", error);
+    if (fatalErrorDialogOpen) return;
+    fatalErrorDialogOpen = true;
+    const message = "Tyep encountered a serious error. Your saved orders are on disk. Restart Tyep before continuing.";
+    const showError = posWindow && !posWindow.isDestroyed()
+        ? dialog.showMessageBox(posWindow, { type: "error", title: "Tyep needs to restart", message })
+        : Promise.resolve(dialog.showErrorBox("Tyep needs to restart", message));
+    void showError.then(() => app.exit(1), () => app.exit(1));
+});
+
+process.on("unhandledRejection", (reason) => {
+    logApplicationError("main.unhandledRejection", reason);
+    notifyRendererOfError("Tyep hit an unexpected error. Your saved orders are safe. Retry or reload the screen.");
+});
+
+const safeIpcHandle = ipcMain.handle.bind(ipcMain);
+ipcMain.handle = (channel, handler) => {
+    safeIpcHandle(channel, async (event, ...args) => {
+        try {
+            return await handler(event, ...args);
+        } catch (error) {
+            logApplicationError(`ipc.${channel}`, error);
+            notifyRendererOfError("Tyep could not complete that action. Your saved data was not discarded. Retry or cancel.");
+            return {
+                ok: false,
+                error: error instanceof Error ? error.message : String(error || "Unexpected error"),
+                code: "TYEP_IPC_ERROR",
+            };
+        }
+    });
+};
 
 const sendUpdateStatus = (status, extra = {}) => {
     updateStatus = status;
@@ -1203,6 +1297,7 @@ const createSyncSnapshot = (ackUpdateId = "") => {
         catalog: getCatalogFromDb(app),
         tables: getTableNamesFromDb(app),
         orders: getOrdersFromDb(app),
+        heldOrders: getHeldOrdersFromDb(app),
         users: readUsers().map((user) => ({
             name: user.name,
             username: user.username,
@@ -1232,7 +1327,8 @@ const applySyncSnapshot = (snapshot) => {
     if (snapshot?.type !== "sync-state" || snapshot.version !== 1
         || !Array.isArray(snapshot.databaseTables)
         || !Array.isArray(snapshot.users)
-        || !Array.isArray(snapshot.printerSettings?.billTemplates)) {
+        || !Array.isArray(snapshot.printerSettings?.billTemplates)
+        || (snapshot.heldOrders !== undefined && !Array.isArray(snapshot.heldOrders))) {
         throw new Error("The sync host sent an invalid POS data snapshot.");
     }
 
@@ -1296,30 +1392,31 @@ const applyClientSyncUpdate = (payload) => {
                 ? payload.deletedOrderIds.filter((id) => typeof id === "string" || typeof id === "number").map(String)
                 : [],
         );
-        const currentOrdersById = new Map(currentOrders
-            .filter((order) => order?.id !== undefined && order?.id !== null)
-            .map((order) => [String(order.id), order]));
-        const incomingOrdersById = new Map();
-        for (const order of payload.orders) {
-            if (order?.id === undefined || order?.id === null) continue;
-            const key = String(order.id);
-            const current = currentOrdersById.get(key);
-            const incomingVersion = Date.parse(order.updatedAt || order.createdAt || "") || 0;
-            const currentVersion = Date.parse(current?.updatedAt || current?.createdAt || "") || 0;
-            incomingOrdersById.set(key, current && currentVersion > incomingVersion ? current : order);
+        const mergedOrders = mergeClientOrders(
+            currentOrders,
+            payload.orders,
+            [...deletedOrderIds],
+        );
+        const savedOrders = saveOrdersToDb(app, mergedOrders);
+        const snapshot = createSyncSnapshot(payload.updateId);
+        const serialized = JSON.stringify(snapshot);
+        for (const socket of [...syncClients]) {
+            if (socket.readyState === WebSocket.OPEN) socket.send(serialized);
         }
-        const mergedOrders = [
-            ...incomingOrdersById.values(),
-            ...currentOrders.filter((order) => order?.id !== undefined && order?.id !== null
-                && !incomingOrdersById.has(String(order.id)) && !deletedOrderIds.has(String(order.id))),
-        ];
-        saveOrdersToDb(app, mergedOrders);
+        broadcastOrdersToClients(savedOrders);
+        if (posWindow && !posWindow.isDestroyed()) {
+            posWindow.webContents.send("tyep:orders-synced", savedOrders);
+        }
+        notifyMainWindowOfSync(snapshot);
+        return true;
     } else if (payload?.type === "catalog-sync"
         && Array.isArray(payload.catalog?.categories)
         && Array.isArray(payload.catalog?.menuItems)) {
         saveCatalogToDb(app, payload.catalog);
     } else if (payload?.type === "tables-sync" && Array.isArray(payload.tables)) {
         saveTablesToDb(app, payload.tables);
+    } else if (payload?.type === "held-orders-sync" && Array.isArray(payload.heldOrders)) {
+        saveHeldOrdersToDb(app, payload.heldOrders);
     } else if (payload?.type === "shop-staff-sync" && Array.isArray(payload.staff)) {
         writeShopStaff(payload.staff);
     } else if (payload?.type === "customer-notes-sync"
@@ -1345,12 +1442,6 @@ const applyClientSyncUpdate = (payload) => {
     const serialized = JSON.stringify(snapshot);
     for (const socket of [...syncClients]) {
         if (socket.readyState === WebSocket.OPEN) socket.send(serialized);
-    }
-    if (payload.type === "orders-sync") {
-        broadcastOrdersToClients(payload.orders);
-        if (posWindow && !posWindow.isDestroyed()) {
-            posWindow.webContents.send("tyep:orders-synced", payload.orders);
-        }
     }
     notifyMainWindowOfSync(snapshot);
     return true;
@@ -1477,6 +1568,7 @@ const createWindow = () => {
         width: 1440,
         height: 960,
         show: false,
+        autoHideMenuBar: true,
         backgroundColor: "#1f1f1f",
         webPreferences: {
             preload: path.join(__dirname, "preload.cjs"),
@@ -1485,6 +1577,8 @@ const createWindow = () => {
         },
     });
 
+    window.setMenuBarVisibility(false);
+    window.webContents.session.setSpellCheckerEnabled(false);
     posWindow = window;
     window.on("closed", () => {
         if (posWindow === window) posWindow = null;
@@ -1585,6 +1679,7 @@ const printOrder = async (event, payload = {}) => {
         useContentSize: true,
         width: Math.round((widthMm / 25.4) * 96),
         height: 3000,
+        webPreferences: { backgroundThrottling: false },
     });
     try {
         await printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(printHtml)}`);
@@ -1657,6 +1752,8 @@ const printOrder = async (event, payload = {}) => {
 };
 
 app.whenReady().then(() => {
+    Menu.setApplicationMenu(null);
+    session.defaultSession.setSpellCheckerEnabled(false);
     app.setName("Tyep");
     autoUpdater.autoInstallOnAppQuit = false;
     autoUpdater.autoDownload = false;
@@ -1694,6 +1791,17 @@ app.whenReady().then(() => {
         app.dock.setIcon(nativeImage.createFromPath(iconPath));
     }
 
+    ipcMain.handle("tyep:log-renderer-error", (event, details = {}) => {
+        if (typeof details !== "object" || details === null || Array.isArray(details)) {
+            return { ok: false, error: "Invalid error details.", code: "INVALID_ERROR_DETAILS" };
+        }
+        logApplicationError(
+            String(details.source || "renderer").slice(0, 120),
+            new Error(`${String(details.message || "Renderer error").slice(0, 4000)}\n${String(details.stack || "").slice(0, 12000)}\nRenderer: ${event.senderFrame?.url || "unknown"}`),
+        );
+        return { ok: true };
+    });
+    ipcMain.handle("tyep:read-clipboard-text", () => clipboard.readText());
     ipcMain.handle("tyep:authenticate", (event, { username, password }) => {
         const account = readUsers().find((candidate) => candidate.username === username && passwordMatches(password, candidate));
         if (!account) {
@@ -1837,6 +1945,10 @@ app.whenReady().then(() => {
     });
     ipcMain.handle("tyep:set-users", setManagedUsers);
     ipcMain.handle("tyep:print-order", printOrder);
+    ipcMain.handle("tyep:get-performance-settings", () => readPerformanceSettings(app.getPath("userData")));
+    ipcMain.handle("tyep:set-performance-settings", (_event, settings) => (
+        writePerformanceSettings(app.getPath("userData"), settings)
+    ));
     ipcMain.handle("tyep:get-printers", async (event) => {
         if (process.env.CI === "true" && process.env.TYEP_FAKE_PRINTERS === "1") {
             return [
@@ -1936,8 +2048,18 @@ app.whenReady().then(() => {
     });
     ipcMain.handle("tyep:get-orders", () => getOrdersFromDb(app));
     ipcMain.handle("tyep:save-orders", (event, orders) => {
-        const saved = saveOrdersToDb(app, orders);
-        if (readSyncSettings().mode !== "client") broadcastSyncState();
+        const settings = readSyncSettings();
+        const saved = saveOrdersToDb(app, orders, { positionAsHost: settings.mode !== "client" });
+        if (settings.mode !== "client") broadcastSyncState();
+        return saved;
+    });
+    ipcMain.handle("tyep:get-held-orders", () => {
+        return isSyncClientMode() ? [] : getHeldOrdersFromDb(app);
+    });
+    ipcMain.handle("tyep:save-held-orders", (event, heldOrders) => {
+        if (isSyncClientMode()) throw new Error("Held orders must be saved on the sync host.");
+        const saved = saveHeldOrdersToDb(app, heldOrders);
+        broadcastSyncState();
         return saved;
     });
     ipcMain.handle("tyep:get-customers", (event) => {
@@ -2060,9 +2182,9 @@ app.whenReady().then(() => {
         const settings = readSyncSettings();
 
         if (settings.mode === "host") {
-            saveOrdersToDb(app, nextOrders);
-            broadcastOrdersToClients(nextOrders);
-            return nextOrders;
+            const savedOrders = saveOrdersToDb(app, nextOrders);
+            broadcastOrdersToClients(savedOrders);
+            return savedOrders;
         }
 
         if (settings.mode === "client" && settings.enabled && settings.host) {

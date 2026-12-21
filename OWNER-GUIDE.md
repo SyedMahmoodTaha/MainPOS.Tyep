@@ -25,7 +25,7 @@ The Windows test installer is built separately, so it may be present even when a
 9. Open Tyep POS, confirm the existing login and orders, then run the real HL300 checks in [HARDWARE-CHECKLIST.md](./HARDWARE-CHECKLIST.md).
 10. Send the owner the completed checklist, result, and photos of representative receipts. Do not create a release tag before owner acceptance.
 
-**Important:** The requested host-only client conversion and HL300 acceptance are not complete yet. Do not upgrade the shop's Client PC or treat this test installer as a release until those changes and their tests are finished.
+**Important:** The full host-only client conversion was dropped from active scope, so client mode is not certified as a thin client. Bill and KOT numbers are generated in each PC's own browser storage; two PCs can therefore issue duplicate numbers. Do not use both PCs to create orders at the same time until this is fixed or the owner explicitly accepts that limitation. The HL300 hardware test and pilot/UAT acceptance are also still required before release.
 
 ## Record Owner Sign-off
 
@@ -55,7 +55,7 @@ After the physical HL300 test and the pilot/UAT are accepted, update `OWNER-SIGN
 5. Leave **Print method** on **Direct (recommended)** unless advanced testing requires Windows driver.
 6. Press **Save printer settings**.
 7. Press **Print test sheet** and compare the black bar, gradient, logo, text, ruler, and frame with the saved picture from **Open last printed bill picture**.
-8. Press **Print test bill for cashier** and **Print test bill for kitchen**.
+8. Press **Print test bill** for the cashier printer and **Print test KOT** for the kitchen printer.
 9. If a print fails, press **Retry print** after checking the printer is powered on and has paper.
 
 ## Backup Restore
