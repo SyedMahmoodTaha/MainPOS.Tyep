@@ -1321,7 +1321,11 @@ const NewOrder = () => {
                                                         inputMode={field.name === "phone" ? "numeric" : undefined}
                                                         maxLength={field.name === "phone" ? 10 : undefined}
                                                         value={orderDetails[field.name] || ""}
-                                                        onChange={field.name === "phone" ? handlePhoneChange : handleDetailChange}
+                                                        onChange={field.name === "phone"
+                                                            ? handlePhoneChange
+                                                            : field.name === "tableNumber"
+                                                                ? handleTableNumberChange
+                                                                : handleDetailChange}
                                                         placeholder={field.placeholder}
                                                         className="h-8 min-w-0 rounded-[8px] border border-border bg-surface-0 px-2 text-sm text-text-1 outline-none placeholder:text-subtle focus:border-border-accent"
                                                     />

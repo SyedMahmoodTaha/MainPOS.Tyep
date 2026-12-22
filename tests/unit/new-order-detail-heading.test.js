@@ -16,4 +16,11 @@ describe("New Order details dropdown", () => {
         expect(source).toContain("setDetailsOpen(false);");
         expect(source).toContain("onKeyDown={handleOrderDetailsKeyDown}");
     });
+
+    it("checks occupied tables when the table number is edited", () => {
+        expect(source).toContain(': field.name === "tableNumber"');
+        expect(source).toContain("? handleTableNumberChange");
+        expect(source).toContain("if (runningOrder) setTableCollision(runningOrder);");
+        expect(source).toContain('aria-labelledby="table-collision-title"');
+    });
 });
