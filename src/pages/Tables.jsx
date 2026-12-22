@@ -312,18 +312,18 @@ const Tables = () => {
                                     <span className="text-lg font-semibold sm:text-xl lg:text-2xl">{table}</span>
                                     <span className={`mt-1 text-[10px] sm:text-xs ${isSaved ? "text-solid-foreground" : isOccupied ? "text-black" : "text-text-3"}`}>{isBillSaved ? "Bill printed" : isSaved ? "Ready to settle" : isOccupied ? "Occupied" : "Available"}</span>
                                 </button>
-                                {occupiedOrder && <div className="absolute bottom-2 left-1/2 z-10 flex h-9 -translate-x-1/2 overflow-hidden rounded-[10px] border border-black/20 bg-surface-0 shadow-lg">
+                                {occupiedOrder && <div className="absolute inset-x-1.5 bottom-1.5 z-10 grid h-8 grid-cols-3 gap-1">
                                     {!isSaved && <>
-                                        <button type="button" onClick={() => void printNewKotItems(occupiedOrder)} disabled={!unprintedItems.length || printingOrderId === occupiedOrder.id} className="flex size-9 min-h-9 min-w-9 flex-none items-center justify-center text-text-1 hover:bg-accent hover:text-ink disabled:cursor-not-allowed disabled:opacity-40" aria-label={`Print new KOT items for table ${table}`} title={printingOrderId === occupiedOrder.id ? "Printing KOT" : "Print new KOT items"}><FaPrint /></button>
-                                        <button type="button" onClick={() => { setTransferOrder(occupiedOrder); setTargetTable(""); setTransferMessage(""); }} className="flex h-9 min-h-9 w-20 min-w-20 flex-none items-center justify-center whitespace-nowrap text-xs font-semibold text-text-1 hover:bg-surface-2" aria-label={`Move order from table ${table}`} title="Move table order">Move</button>
+                                        <button type="button" onClick={() => void printNewKotItems(occupiedOrder)} disabled={!unprintedItems.length || printingOrderId === occupiedOrder.id} className="flex min-w-0 items-center justify-center gap-1 rounded-[8px] bg-surface-0 px-1 text-[10px] font-semibold text-text-1 shadow-sm hover:bg-accent hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-40" aria-label={`Print new KOT items for table ${table}`} title={printingOrderId === occupiedOrder.id ? "Printing KOT" : "Print new KOT items"}><FaPrint className="size-3 flex-none" /><span>KOT</span></button>
+                                        <button type="button" onClick={() => { setTransferOrder(occupiedOrder); setTargetTable(""); setTransferMessage(""); }} className="flex min-w-0 items-center justify-center rounded-[8px] bg-surface-0 px-1 text-[10px] font-semibold text-text-1 shadow-sm hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus" aria-label={`Move order from table ${table}`} title="Move table order">Move</button>
                                     </>}
                                     {isBillSaved ? (
-                                        <button type="button" onClick={() => void releaseTable(occupiedOrder)} disabled={isSettling} className="flex size-9 min-h-9 min-w-9 flex-none items-center justify-center text-text-1 hover:bg-accent hover:text-ink disabled:opacity-50" aria-label={`Release table ${table}`} title="Save and release table">
+                                        <button type="button" onClick={() => void releaseTable(occupiedOrder)} disabled={isSettling} className={`flex min-w-0 items-center justify-center rounded-[8px] bg-surface-0 text-text-1 shadow-sm hover:bg-accent hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 ${isSaved ? "col-span-3" : ""}`} aria-label={`Release table ${table}`} title="Save and release table">
                                             <FaFloppyDisk />
                                         </button>
                                     ) : (
-                                        <button type="button" onClick={() => openSettlement(occupiedOrder)} className={`flex h-9 min-h-9 w-20 min-w-20 flex-none items-center justify-center whitespace-nowrap ${isSaved ? "" : "rounded-r-[10px]"} bg-accent text-xs font-semibold text-ink hover:bg-accent-hover`}>
-                                            Settle Bill
+                                        <button type="button" onClick={() => openSettlement(occupiedOrder)} className={`flex min-w-0 items-center justify-center rounded-[8px] bg-accent px-1 text-[10px] font-semibold text-ink shadow-sm hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${isSaved ? "col-span-3" : ""}`} aria-label={`Settle bill for table ${table}`} title="Settle bill">
+                                            Settle
                                         </button>
                                     )}
                                 </div>}

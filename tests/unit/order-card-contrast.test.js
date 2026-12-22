@@ -40,8 +40,10 @@ describe("saved order card contrast", () => {
 
     it("keeps occupied table cards light and their action buttons aligned", () => {
         expect(tablesSource).toContain('isOccupied ? "bg-[#fff59d] text-black hover:bg-[#fff176]"');
-        expect(tablesSource).toContain('className="absolute bottom-2 left-1/2 z-10 flex h-9');
-        expect(tablesSource).toContain('className="flex h-9 min-h-9 w-20 min-w-20 flex-none items-center justify-center whitespace-nowrap text-xs font-semibold');
+        expect(tablesSource).toContain('className="absolute inset-x-1.5 bottom-1.5 z-10 grid h-8 grid-cols-3 gap-1"');
+        expect(tablesSource).toContain("<span>KOT</span>");
+        expect(tablesSource).toContain('title="Settle bill"');
+        expect(tablesSource).not.toContain("overflow-hidden rounded-[10px] border border-black/20");
         expect(tablesSource).not.toContain("translate-y-1/2");
     });
 
