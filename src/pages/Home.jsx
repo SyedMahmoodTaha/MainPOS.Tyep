@@ -5,6 +5,7 @@ import HomeClock from "../components/shared/HomeClock";
 import { getCurrentUser } from "../utils/auth";
 import { quickActionOptions, readQuickActionIds } from "../utils/quickActions";
 import { recordFirstInteractive } from "../utils/devPerfProbe";
+import { dismissBusinessProfileBanner, readBusinessProfile } from "../utils/businessProfile";
 
 const getGreeting = (hour) => {
     if (hour >= 19) return "Night Owl";
@@ -15,6 +16,7 @@ const getGreeting = (hour) => {
 const Home = () => {
     const currentUser = getCurrentUser();
     const [quickActionIds] = useState(readQuickActionIds);
+    const [businessProfile, setBusinessProfile] = useState(() => readBusinessProfile());
 
     useEffect(() => {
         recordFirstInteractive();
@@ -27,6 +29,15 @@ const Home = () => {
     return(
     <section className="min-h-[calc(100vh-4rem)] overflow-hidden bg-surface-0 px-6 py-8 text-text-1">
         <div className="mx-auto max-w-6xl">
+            {(!businessProfile || !businessProfile.wizardCompleted) && !businessProfile?.bannerDismissed && (
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-border-accent bg-accent/10 px-4 py-3">
+                    <p className="text-sm font-semibold">Complete your business profile</p>
+                    <div className="flex gap-2">
+                        <Link to="/business-profile" className="min-h-11 rounded-[10px] bg-accent px-4 py-2.5 text-sm font-semibold text-ink">Complete</Link>
+                        <button type="button" onClick={() => { dismissBusinessProfileBanner(); setBusinessProfile((current) => ({ ...(current || {}), bannerDismissed: true })); }} className="min-h-11 rounded-[10px] border border-border px-4 text-sm">Dismiss</button>
+                    </div>
+                </div>
+            )}
             <div className="flex flex-col gap-6 rounded-[24px] bg-surface-1 p-6 shadow-lg sm:flex-row sm:items-center sm:justify-between sm:p-8">
                 <div>
                     <p className="mb-2 text-sm font-medium uppercase tracking-[0.2em] text-text-3">Welcome back, {currentUser?.role || "User"}</p>

@@ -1,7 +1,7 @@
 {
   "name": "Tyep",
   "private": true,
-  "version": "2.4.2",
+  "version": "2.4.4",
   "description": "Tyep point-of-sale desktop application",
   "author": "Tyep",
   "type": "module",

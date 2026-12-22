@@ -51,7 +51,14 @@ export const saveUsers = (users) => localStorage.setItem(USERS_STORAGE_KEY, JSON
 
 export const getAccountSetupStatus = async () => {
     if (window.tyepDesktop?.getAccountSetupStatus) return window.tyepDesktop.getAccountSetupStatus();
-    return { needsSetup: getAccountRecords().length === 0, isSyncClient: false };
+    const hasUsers = getAccountRecords().length > 0;
+    let hasOrders = false;
+    try {
+        const orders = JSON.parse(localStorage.getItem("tyep-orders-v2"));
+        hasOrders = Array.isArray(orders) && orders.length > 0;
+    } catch {}
+    const hasProfile = Boolean(localStorage.getItem("tyep-business-profile-v1"));
+    return { needsSetup: !hasUsers && !hasOrders && !hasProfile, isSyncClient: false };
 };
 
 export const createInitialAdmin = async ({ name, username, password }) => {

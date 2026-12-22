@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { FaArrowLeft, FaXmark } from "react-icons/fa6";
-import { Link, useNavigate } from "react-router-dom";
+import { FaXmark } from "react-icons/fa6";
+import { useNavigate } from "react-router-dom";
 import { completeOrderWithInventory, readOrders } from "../utils/orderStorage";
 import { getCartLineTotal } from "../utils/billMath";
+import BackButton from "../components/shared/BackButton";
 
 const formatCurrency = (amount) => new Intl.NumberFormat("en-IN", {
     style: "currency",
@@ -77,13 +78,11 @@ const Orders = () => {
     return (
         <main className="min-h-screen bg-surface-0 px-4 py-6 text-text-1 sm:px-6">
             <div className="mx-auto max-w-5xl">
-                <div className="mb-8 flex items-center gap-4">
-                    <Link to="/" className="rounded-full p-3 text-text-2 transition-colors hover:bg-accent hover:text-ink" aria-label="Back to home">
-                        <FaArrowLeft />
-                    </Link>
+                <div className="mb-4 flex items-center gap-3">
+                    <BackButton to="/" label="Back to home" />
                     <div>
-                        <p className="text-sm uppercase tracking-[0.2em] text-text-3">Point of sale</p>
-                        <h1 className="text-3xl font-semibold">Orders</h1>
+                        <p className="text-[11px] uppercase tracking-[0.16em] text-text-3">Point of sale</p>
+                        <h1 className="text-xl font-semibold sm:text-2xl">Orders</h1>
                     </div>
                 </div>
 

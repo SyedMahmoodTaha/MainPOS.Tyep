@@ -22,7 +22,12 @@ const Auth = () => {
         const refreshSetupStatus = async () => {
             try {
                 const status = await getAccountSetupStatus();
-                if (active) setSetupStatus(status);
+                if (active) {
+                    setSetupStatus(status);
+                    if (status?.needsSetup === true && status?.isSyncClient !== true) {
+                        navigate("/business-profile", { replace: true, state: { from: location.pathname } });
+                    }
+                }
             } catch (setupError) {
                 if (active) setError(`Could not check account setup: ${setupError.message}`);
             }

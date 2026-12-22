@@ -425,6 +425,13 @@ export const applySyncSnapshot = async (snapshot, persist = true) => {
         });
     }
     localStorage.setItem("tyep-printer-settings-v1", JSON.stringify(snapshot.printerSettings));
+    if (snapshot.printerSettings?.businessProfile) {
+        localStorage.setItem("tyep-business-profile-v1", JSON.stringify({
+            ...snapshot.printerSettings.businessProfile,
+            schemaVersion: 1,
+        }));
+        window.dispatchEvent(new Event("tyep-business-profile-updated"));
+    }
     window.dispatchEvent(new Event("tyep-catalog-updated"));
     window.dispatchEvent(new Event("tyep-shop-staff-updated"));
     window.dispatchEvent(new Event("tyep-customers-updated"));

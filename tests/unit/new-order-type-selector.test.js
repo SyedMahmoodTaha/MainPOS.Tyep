@@ -23,11 +23,12 @@ describe("New Order type selector", () => {
     });
 
     it("shares the compact control sizing between order types and cart actions", () => {
-        expect(source).toContain('const ORDER_SCREEN_BUTTON_CLASS = "h-7 min-h-7 whitespace-nowrap rounded-[6px] border px-1.5 py-0 text-center text-[12px] leading-4 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus";');
-        expect(source).toContain('role="group" aria-label="Order type" className="flex shrink-0 gap-px overflow-hidden rounded-[6px] border border-border bg-border"');
-        expect(source).toContain("className={`${ORDER_SCREEN_BUTTON_CLASS} col-span-2");
+        expect(source).toContain('const ORDER_SCREEN_BUTTON_CLASS = "h-11 min-h-11 w-full whitespace-nowrap rounded-[8px] border px-2 text-center text-[13px] leading-4 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus";');
+        expect(source).toContain('role="group" aria-label="Order type"');
+        expect(source).toContain("grid grid-cols-3 gap-2");
+        expect(source).toContain("className={`${ORDER_SCREEN_BUTTON_CLASS} transition-colors");
         expect(source).toContain("lg:grid-cols-[6fr_4fr]");
-        expect(source).toContain('<aside ref={orderListRef} className="pos-panel relative flex min-h-0 flex-1 flex-col overflow-y-auto p-5">');
+        expect(source).toContain('<aside className="pos-panel relative flex min-h-0 flex-1 flex-col overflow-hidden p-5">');
         expect(source).toContain('className={`flex size-11 min-h-11 min-w-11 shrink-0 items-center justify-center rounded-[6px] border');
         expect(source).toContain('role="group" aria-label="Payment and order controls" className="flex shrink-0 gap-[5px] overflow-hidden rounded-[6px] border border-border bg-border"');
         expect(source).toContain('className={`flex size-11 min-h-11 min-w-11 items-center justify-center text-[10px]');

@@ -31,6 +31,7 @@ const QuickActionSettings = lazy(() => import("./pages/QuickActionSettings.jsx")
 const Version = lazy(() => import("./pages/Version.jsx"))
 const Tables = lazy(() => import("./pages/Tables.jsx"))
 const Delivery = lazy(() => import("./pages/Delivery.jsx"))
+const BusinessProfile = lazy(() => import("./pages/BusinessProfile.jsx"))
 
 function App() {
   const [ordersReady, setOrdersReady] = useState(false)
@@ -259,6 +260,7 @@ function AppRoutes() {
           <Route path="/" element={<Home />} />
           <Route path="/new-order" element={<NewOrder />} />
           <Route path="/Auth" element={<Auth />} />
+          <Route path="/business-profile" element={<BusinessProfile />} />
           <Route path="/Tables" element={<Tables />} />
           <Route path="/Orders" element={<Orders />} />
           <Route path="/delivery" element={canAccessDelivery ? null : <Navigate to="/" replace />} />

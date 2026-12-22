@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { FaArrowLeft, FaPrint, FaReceipt } from "react-icons/fa6";
+import { FaPrint, FaReceipt } from "react-icons/fa6";
 import { Link } from "react-router-dom";
 import { createPrinterTestSheet } from "../utils/printerTestSheet";
 import { printOrder, readWebPrinterSettings, saveWebPrinterSettings } from "../utils/orderStorage";
+import BackButton from "../components/shared/BackButton";
+import { dismissBusinessProfileBanner, readBusinessProfile, saveBusinessProfile } from "../utils/businessProfile";
 
 const testBill = {
     orderNumber: "TEST-001",
@@ -36,6 +38,7 @@ const Settings = () => {
     const [advanced, setAdvanced] = useState(false);
     const [failedTestDestination, setFailedTestDestination] = useState("");
     const [failedTestAction, setFailedTestAction] = useState("bill");
+    const [businessProfile] = useState(() => readBusinessProfile());
 
     useEffect(() => {
         if (window.tyepDesktop?.getPerformanceSettings) {
@@ -188,7 +191,43 @@ const Settings = () => {
     return (
         <main className="min-h-screen bg-surface-0 px-4 py-6 text-text-1 sm:px-6">
             <div className="mx-auto max-w-2xl">
-                <div className="mb-8 flex items-center gap-4"><Link to="/" className="rounded-full p-3 text-text-2 hover:bg-accent hover:text-ink" aria-label="Back to home"><FaArrowLeft /></Link><div><p className="text-sm uppercase tracking-[0.2em] text-text-3">Desktop setup</p><h1 className="text-3xl font-semibold">Printer settings</h1></div></div>
+            <div className="mb-4 flex items-center gap-3"><BackButton to="/" label="Back to home" /><div><p className="text-[11px] uppercase tracking-[0.16em] text-text-3">Desktop setup</p><h1 className="text-xl font-semibold sm:text-2xl">Printer settings</h1></div></div>
+            {(!businessProfile || !businessProfile.wizardCompleted) && (
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-border-accent bg-accent/10 px-4 py-3">
+                    <p className="text-sm font-semibold">Complete your business profile</p>
+                    <div className="flex gap-2">
+                        <Link to="/business-profile" className="min-h-11 rounded-[10px] bg-accent px-4 py-2.5 text-sm font-semibold text-ink">Complete</Link>
+                        <button type="button" onClick={() => dismissBusinessProfileBanner()} className="min-h-11 rounded-[10px] border border-border px-4 text-sm">Dismiss</button>
+                    </div>
+                </div>
+            )}
+            <div className="mb-4 flex flex-wrap gap-2">
+                <Link to="/business-profile" className="min-h-11 rounded-[10px] border border-border px-4 py-2.5 text-sm font-semibold hover:bg-surface-2">Business profile</Link>
+                <button type="button" onClick={() => { const json = JSON.stringify(readBusinessProfile() || {}, null, 2); const blob = new Blob([json], {type:"application/json"}); const url = URL.createObjectURL(blob); const link=document.createElement("a"); link.href=url; link.download="tyep-business-profile.json"; link.click(); URL.revokeObjectURL(url); }} className="min-h-11 rounded-[10px] border border-border px-4 text-sm font-semibold hover:bg-surface-2">Export profile</button>
+                <label className="min-h-11 cursor-pointer rounded-[10px] border border-border px-4 py-2.5 text-sm font-semibold hover:bg-surface-2">
+                    Import profile
+                    <input type="file" accept="application/json,.json" className="hidden" onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                            try {
+                                const imported = JSON.parse(String(reader.result || "{}"));
+                                delete imported.adminPassword;
+                                delete imported.quickPin;
+                                delete imported.password;
+                                delete imported.passwords;
+                                saveBusinessProfile(imported);
+                                setMessage("Business profile imported");
+                            } catch (error) {
+                                setMessage(`Could not import the business profile: ${error.message}`);
+                            }
+                        };
+                        reader.readAsText(file);
+                    }} />
+                </label>
+                <button type="button" onClick={() => { window.location.hash = "#/business-profile"; }} className="min-h-11 rounded-[10px] border border-border px-4 text-sm font-semibold hover:bg-surface-2">Run setup again</button>
+            </div>
                 <form onSubmit={saveSettings} className="rounded-[24px] bg-surface-1 p-6 shadow-lg">
                     <div className="mb-6 flex items-center gap-3"><FaPrint className="text-text-2" /><p className="text-text-3">Choose an installed printer or enter a network printer IP.</p></div>
                     {["kitchen", "cashier"].map((destination) => {

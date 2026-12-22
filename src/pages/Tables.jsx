@@ -1,9 +1,10 @@
-import { FaArrowLeft, FaFloppyDisk, FaPrint } from "react-icons/fa6";
+import { FaFloppyDisk, FaPrint } from "react-icons/fa6";
 import { useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { completeOrderWithInventory, getUnprintedKotItems, printOrder, printTableTransfer, readOrders, recordKotPrint, updateOrder } from "../utils/orderStorage";
 import { readTablesAsync } from "../utils/catalog";
 import { getCartLineTotal, toPaise } from "../utils/billMath";
+import BackButton from "../components/shared/BackButton";
 
 const formatElapsed = (createdAt, now) => {
     const elapsedSeconds = Math.max(0, Math.floor((now - new Date(createdAt).getTime()) / 1000));
@@ -284,13 +285,11 @@ const Tables = () => {
     return (
         <main className="min-h-screen overflow-y-auto bg-surface-0 px-3 py-6 text-text-1 sm:px-6">
             <div className="mx-auto max-w-7xl">
-                <div className="mb-6 flex items-center gap-4 sm:mb-8">
-                    <Link to={backPath} className="rounded-full p-3 text-text-2 transition-colors hover:bg-accent hover:text-ink" aria-label="Back to previous page">
-                        <FaArrowLeft />
-                    </Link>
+                <div className="mb-4 flex items-center gap-3">
+                    <BackButton to={backPath} label="Back to previous page" />
                     <div>
-                        <p className="text-[10px] uppercase tracking-[0.2em] text-text-3 sm:text-xs">Point of sale</p>
-                        <h1 className="text-2xl font-semibold sm:text-3xl">Tables</h1>
+                        <p className="text-[11px] uppercase tracking-[0.16em] text-text-3">Point of sale</p>
+                        <h1 className="text-xl font-semibold sm:text-2xl">Tables</h1>
                     </div>
                 </div>
 

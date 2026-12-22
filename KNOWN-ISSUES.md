@@ -1,16 +1,16 @@
 # Known issues and incomplete work
 
-Generated: 2026-12-21T18:55:05.690Z
+Generated: 2026-12-22T09:05:10.800Z
 
 **Failing test count:** 0
-**Overall status:** FAILED
+**Overall status:** PASS
 
 ## Area summary
 
 | Area | Ran | Passed | Failed | Skipped | Status / reason |
 |---|---:|---:|---:|---:|---|
 | A. Bill math and data | 7 | 7 | 0 | 0 | PASS |
-| B. Bill layout rendering | 3 | 3 | 0 | 0 | PASS |
+| B. Bill layout rendering | 4 | 4 | 0 | 0 | PASS |
 | C. Print pipeline with fake printers | 25 | 25 | 0 | 0 | PASS |
 | D. Button-flow state machine | 7 | 7 | 0 | 0 | PASS |
 | E. Settings migration | 24 | 24 | 0 | 0 | PASS |

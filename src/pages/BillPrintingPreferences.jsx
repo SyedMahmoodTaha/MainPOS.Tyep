@@ -5,6 +5,7 @@ import { printOrder, readWebPrinterSettings, renderPrintableAreaCheckHtml, rende
 import { BILL_FIELD_DEFINITIONS, defaultBillTemplates, normalizeBillTemplateSelection, normalizeBillTemplates } from "../utils/billTemplates";
 import BillLayoutControls from "./BillLayoutControls";
 import { pushSharedDataToHost } from "../utils/networkSync";
+import { syncBusinessProfileFromBillTemplate } from "../utils/businessProfile";
 
 const previewOrder = {
     orderNumber: "37",
@@ -116,6 +117,8 @@ const BillPrintingPreferences = () => {
             } else {
                 saveWebPrinterSettings(payload);
             }
+            const cashierTemplate = settings.billTemplates.find((template) => template.id === selectedBillTemplateIds.cashier);
+            if (cashierTemplate) syncBusinessProfileFromBillTemplate(cashierTemplate);
             void pushSharedDataToHost("printer-settings-sync", { settings: payload });
             setMessage("Bill layout preference saved");
             return true;

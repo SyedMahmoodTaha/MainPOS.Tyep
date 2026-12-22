@@ -16,7 +16,7 @@ describe("release tag validation", () => {
     it("accepts only a tag that matches the packaged app version", () => {
         const { version } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
 
-        expect(version).toBe("2.4.2");
+        expect(version).toBe("2.4.4");
         expect(() => verifyReleaseVersion(`v${version}`, version)).not.toThrow();
         expect(() => verifyReleaseVersion("v2.3.4", version))
             .toThrow(`Expected tag v${version}`);

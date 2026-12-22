@@ -1,11 +1,12 @@
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { FaArrowLeft, FaBagShopping, FaChevronDown, FaChevronUp, FaClockRotateLeft, FaTrashCan } from "react-icons/fa6";
+import { FaBagShopping, FaChevronDown, FaChevronUp, FaClockRotateLeft, FaTrashCan } from "react-icons/fa6";
 import { FaRegStickyNote } from "react-icons/fa";
 import { MdDeliveryDining, MdOutlineTableBar } from "react-icons/md";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import MenuItemCard from "../components/orders/MenuItemCard";
 import CurrentOrderItems from "../components/orders/CurrentOrderItems";
 import PasteOrderPreview from "../components/orders/PasteOrderPreview";
+import BackButton from "../components/shared/BackButton";
 import { appendOrder, flushOrderWrites, getNextBillNumber, getNextTokenNumber, printOrder, readOrders, recordKotPrint, updateOrder } from "../utils/orderStorage";
 import { getSyncSettings, pushHeldOrdersToHost } from "../utils/networkSync";
 import { readCachedHeldOrders, replaceCachedHeldOrders, saveHeldOrdersToDb } from "../utils/heldOrderStorage";
@@ -25,7 +26,7 @@ import {
 import { measureNextPaint } from "../utils/devPerfProbe";
 import { getInteractionOrigin, notifyUser, showUndoToast } from "../utils/interactions";
 const orderCharges = { Parcel: "", Takeaway: "", Delivery: "" };
-const ORDER_SCREEN_BUTTON_CLASS = "h-7 min-h-7 whitespace-nowrap rounded-[6px] border px-1.5 py-0 text-center text-[12px] leading-4 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus";
+const ORDER_SCREEN_BUTTON_CLASS = "h-11 min-h-11 w-full whitespace-nowrap rounded-[8px] border px-2 text-center text-[13px] leading-4 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus";
 
 const formatCurrency = (amount) => new Intl.NumberFormat("en-IN", {
     style: "currency",
@@ -1073,15 +1074,13 @@ const NewOrder = () => {
     const primaryAction = !canPrint ? "save" : orderType === "Table" ? "kot" : "bill";
 
     return (
-        <main className="h-screen overflow-hidden bg-surface-0 px-4 py-6 text-text-1 sm:px-6">
+        <main className="h-screen overflow-hidden bg-surface-0 px-4 py-3 text-text-1 sm:px-6">
             <div className="mx-auto flex h-full w-full flex-col">
-                <div className="mb-6 flex flex-wrap items-center gap-4">
-                    <Link to={location.state?.from || "/"} className="rounded-full p-3 text-text-2 transition-colors hover:bg-accent hover:text-ink" aria-label={`Back to ${location.state?.from === "/Tables" ? "tables" : "home"}`}>
-                        <FaArrowLeft />
-                    </Link>
+                <div className="mb-3 flex flex-wrap items-center gap-3">
+                    <BackButton to={location.state?.from || "/"} label={`Back to ${location.state?.from === "/Tables" ? "tables" : "home"}`} />
                     <div className="flex-1">
-                        <p className="text-sm uppercase tracking-[0.2em] text-text-3">Point of sale</p>
-                        <h1 className="text-3xl font-semibold">New Order</h1>
+                        <p className="text-[11px] uppercase tracking-[0.16em] text-text-3">Point of sale</p>
+                        <h1 className="text-xl font-semibold sm:text-2xl">New Order</h1>
                     </div>
                     <Link
                         to="/Tables"
@@ -1128,7 +1127,7 @@ const NewOrder = () => {
                     <section className="scrollbar-hide min-h-0 overflow-y-auto lg:pl-4">
                         <div className="mb-4">
                             <h2 className="text-xl font-semibold">Menu</h2>
-                            <div className="mt-2 grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2">
+                            <div className="mt-2 grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2">
                                 <input
                                     type="search"
                                     value={menuSearch}
@@ -1169,7 +1168,12 @@ const NewOrder = () => {
                             {orderLookupError && <p className="mt-1 text-xs text-danger" role="alert">{orderLookupError}</p>}
                             {shortcutError && <p className="mt-1 text-xs text-danger" role="alert">{shortcutError}</p>}
                         </div>
-                        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                        <div
+                            className="grid content-start gap-2"
+                            style={{
+                                gridTemplateColumns: "repeat(auto-fill, minmax(112px, 1fr))",
+                            }}
+                        >
                             {filteredItems.length === 0 && selectedCategory === "Frequently Used" && !searchTerm && (
                                 <p className="col-span-full rounded-[12px] bg-surface-0 p-4 text-sm text-text-3">
                                     Frequently used items will appear here after completed orders.
@@ -1190,13 +1194,39 @@ const NewOrder = () => {
                     </section>
 
                     <div className="flex min-h-0 flex-col gap-4 overflow-hidden">
+                        <div className="flex h-7 shrink-0 items-center" aria-live="polite">
+                            {orderType === "Table"
+                                ? orderDetails.tableNumber
+                                    ? <p className="w-full truncate text-sm font-semibold text-accent" title={`Table ${orderDetails.tableNumber} selected`}>Table {orderDetails.tableNumber} selected</p>
+                                    : <p className="w-full text-sm font-medium text-warning">Select a table</p>
+                                : orderType
+                                    ? <p className="w-full truncate text-sm font-semibold text-accent" title={`${orderType} order`}>{orderType} order</p>
+                                    : <p className="w-full text-sm text-text-3">Choose an order type</p>}
+                        </div>
+                        {(orderType === "Delivery" || orderType === "Parcel" || orderType === "Takeaway") && (
+                            <button
+                                type="button"
+                                onClick={() => setDetailsOpen(true)}
+                                className="flex h-[44px] shrink-0 flex-col justify-center rounded-[10px] border border-border px-3 text-left hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                                title={orderType === "Delivery" ? `${orderDetails.phone || "Add phone"} · ${orderDetails.address || "Add address"}` : orderDetails.customerName || "Add name"}
+                            >
+                                {orderType === "Delivery" ? (
+                                    <>
+                                        <span className={`truncate text-xs ${orderDetails.phone ? "text-text-1" : "text-danger"}`}>{orderDetails.phone || "Add phone"}</span>
+                                        <span className={`truncate text-xs ${orderDetails.address ? "text-text-1" : "text-danger"}`} style={{ WebkitLineClamp: 2, display: "-webkit-box", WebkitBoxOrient: "vertical" }}>{orderDetails.address || "Add address"}</span>
+                                    </>
+                                ) : (
+                                    <span className={`truncate text-xs ${orderDetails.customerName ? "text-text-1" : "text-danger"}`}>{orderDetails.customerName || "Add name"}</span>
+                                )}
+                            </button>
+                        )}
                         {(orderTypeError || (cart.length > 0 && !orderType)) && (
                             <p className="rounded-[12px] border border-border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger" role="alert">
                                 {orderTypeError || "Select an order type to enable Save and KOT."}
                             </p>
                         )}
 
-                        <aside ref={orderListRef} className="pos-panel relative flex min-h-0 flex-1 flex-col overflow-y-auto p-5">
+                        <aside className="pos-panel relative flex min-h-0 flex-1 flex-col overflow-hidden p-5">
                             <div className="flex shrink-0 items-center border-b border-border pb-3">
                                 <div role="group" aria-label="Order type" className="flex shrink-0 gap-px overflow-hidden rounded-[6px] border border-border bg-border">
                                     {[
@@ -1204,22 +1234,26 @@ const NewOrder = () => {
                                         { type: "Parcel", Icon: FaBagShopping },
                                         { type: "Delivery", Icon: MdDeliveryDining },
                                     ].map(({ type, Icon }) => (
-                                        <button
-                                            key={type}
-                                            type="button"
-                                            aria-pressed={orderType === type}
-                                            aria-label={`${type} order`}
-                                            title={type}
-                                            onClick={() => {
-                                                if (orderType === type) setDetailsOpen((isOpen) => !isOpen);
-                                                else changeOrderType(type);
-                                            }}
-                                            className={`flex size-11 min-h-11 min-w-11 shrink-0 aspect-square items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${orderType === type
-                                                ? "border-border-accent bg-accent text-ink"
-                                                : "bg-surface-0 text-text-2 hover:bg-surface-2 hover:text-text-1"}`}
-                                        >
-                                            <Icon className="size-5" aria-hidden="true" />
-                                        </button>
+                                        <div key={type} className="flex flex-col items-center bg-surface-0">
+                                            <button
+                                                type="button"
+                                                aria-pressed={orderType === type}
+                                                aria-label={`${type} order`}
+                                                title={type}
+                                                onClick={() => {
+                                                    if (orderType === type) setDetailsOpen((isOpen) => !isOpen);
+                                                    else changeOrderType(type);
+                                                }}
+                                                className={`flex size-11 min-h-11 min-w-11 shrink-0 aspect-square items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${orderType === type
+                                                    ? "border-border-accent bg-accent text-ink"
+                                                    : "bg-surface-0 text-text-2 hover:bg-surface-2 hover:text-text-1"}`}
+                                            >
+                                                <Icon className="size-5" aria-hidden="true" />
+                                            </button>
+                                            {type === "Table" && orderType === "Table" && orderDetails.tableNumber && (
+                                                <span className="max-w-11 truncate px-1 pb-1 text-[10px] font-semibold text-accent" title={orderDetails.tableNumber}>{orderDetails.tableNumber}</span>
+                                            )}
+                                        </div>
                                     ))}
                                 </div>
                                 <div className="min-w-0 flex-1" aria-hidden="true" />
@@ -1304,6 +1338,7 @@ const NewOrder = () => {
                                 </div>
                             )}
 
+                            <div ref={orderListRef} className="min-h-0 flex-1 overflow-y-auto" style={{ scrollbarWidth: "thin" }}>
                             <CurrentOrderItems
                                 cart={cart}
                                 isEditingExistingOrder={isEditingExistingOrder}
@@ -1324,6 +1359,7 @@ const NewOrder = () => {
                                     );
                                 }}
                             />
+                            </div>
 
                             <div className="shrink-0 border-t border-border pt-2">
                                 {(orderType === "Parcel" || orderType === "Takeaway" || orderType === "Delivery") && (
@@ -1405,12 +1441,12 @@ const NewOrder = () => {
                                         </div>
                                     </div>
                                 )}
-                                <div className="grid grid-cols-6 gap-2">
-                                    <button type="button" onClick={() => void completeOrder("saved")} disabled={actionInProgress || !orderType || (cart.length === 0 && !isEditingExistingOrder)} className={`${ORDER_SCREEN_BUTTON_CLASS} col-span-2 transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${primaryAction === "save" ? "bg-accent text-ink hover:bg-accent-hover" : "bg-surface-2 text-text-1 hover:bg-surface-3"}`}>Save</button>
-                                    <button type="button" onClick={() => void completeOrder("saved", orderType === "Delivery" ? deliveryPrintDestination : "cashier", "cashier")} disabled={actionInProgress || !canPrint || (cart.length === 0 && !isEditingExistingOrder)} className={`${ORDER_SCREEN_BUTTON_CLASS} col-span-2 transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${primaryAction === "bill" ? "bg-accent text-ink hover:bg-accent-hover" : "bg-surface-2 text-text-1 hover:bg-surface-3"}`}>Save &amp; Print Bill</button>
-                                    <button type="button" onClick={() => void completeOrder("kot")} disabled={actionInProgress || !orderType || (cart.length === 0 && !isEditingExistingOrder)} className={`${ORDER_SCREEN_BUTTON_CLASS} col-span-2 bg-surface-2 text-text-1 transition-colors hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-40`}>KOT</button>
-                                    <button type="button" onClick={() => void completeOrder("kot", "kitchen")} disabled={actionInProgress || !canPrint || (cart.length === 0 && !isEditingExistingOrder)} aria-label="KOT & Print Kitchen Ticket" title="KOT & Print Kitchen Ticket" className={`${ORDER_SCREEN_BUTTON_CLASS} col-span-3 transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${primaryAction === "kot" ? "bg-accent text-ink hover:bg-accent-hover" : "bg-surface-2 text-text-1 hover:bg-surface-3"}`}>Print KOT</button>
-                                    <button type="button" onClick={holdCurrentOrder} disabled={actionInProgress || cart.length === 0} className={`${ORDER_SCREEN_BUTTON_CLASS} col-span-3 flex items-center justify-center gap-1 border-border-strong text-text-2 transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40`}>
+                                <div className="grid grid-cols-3 gap-2">
+                                    <button type="button" onClick={() => void completeOrder("saved")} disabled={actionInProgress || !orderType || (cart.length === 0 && !isEditingExistingOrder)} className={`${ORDER_SCREEN_BUTTON_CLASS} transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${primaryAction === "save" ? "bg-accent text-ink hover:bg-accent-hover" : "bg-surface-2 text-text-1 hover:bg-surface-3"}`}>Save</button>
+                                    <button type="button" onClick={() => void completeOrder("saved", orderType === "Delivery" ? deliveryPrintDestination : "cashier", "cashier")} disabled={actionInProgress || !canPrint || (cart.length === 0 && !isEditingExistingOrder)} className={`${ORDER_SCREEN_BUTTON_CLASS} transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${primaryAction === "bill" ? "bg-accent text-ink hover:bg-accent-hover" : "bg-surface-2 text-text-1 hover:bg-surface-3"}`}>Save &amp; Print Bill</button>
+                                    <button type="button" onClick={() => void completeOrder("kot")} disabled={actionInProgress || !orderType || (cart.length === 0 && !isEditingExistingOrder)} className={`${ORDER_SCREEN_BUTTON_CLASS} bg-surface-2 text-text-1 transition-colors hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-40`}>KOT</button>
+                                    <button type="button" onClick={() => void completeOrder("kot", "kitchen")} disabled={actionInProgress || !canPrint || (cart.length === 0 && !isEditingExistingOrder)} aria-label="KOT & Print Kitchen Ticket" title="KOT & Print Kitchen Ticket" className={`${ORDER_SCREEN_BUTTON_CLASS} transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${primaryAction === "kot" ? "bg-accent text-ink hover:bg-accent-hover" : "bg-surface-2 text-text-1 hover:bg-surface-3"}`}>Print KOT</button>
+                                    <button type="button" onClick={holdCurrentOrder} disabled={actionInProgress || cart.length === 0} className={`${ORDER_SCREEN_BUTTON_CLASS} flex items-center justify-center gap-1 border-border-strong text-text-2 transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40`}>
                                         <FaClockRotateLeft className="size-3" />
                                         Hold order
                                     </button>
