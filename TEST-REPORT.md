@@ -43,14 +43,14 @@
 
 | Area | Command result | Duration | Output |
 |---|---|---:|---|
-| Static analysis | PASS | 440 ms | `test-results/run-all/01-static-analysis.log` |
-| Production build | PASS | 1012 ms | `test-results/run-all/02-production-build.log` |
-| Unit and integration | PASS | 2218 ms | `test-results/run-all/03-unit-and-integration.log` |
-| Coverage | PASS | 2308 ms | `test-results/run-all/04-coverage.log` |
-| Installed-app smoke and cashier robot | PASS | 2200 ms | `test-results/run-all/05-installed-app-smoke-and-cashier-robot.log` |
-| Mutation | PASS | 1258935 ms | `test-results/run-all/06-mutation.log` |
-| Long and soak | PASS | 640 ms | `test-results/run-all/07-long-and-soak.log` |
-| Consolidated reports | PASS | 141 ms | `test-results/run-all/08-consolidated-reports.log` |
+| Static analysis | PASS | 419 ms | `test-results/run-all/01-static-analysis.log` |
+| Production build | PASS | 1006 ms | `test-results/run-all/02-production-build.log` |
+| Unit and integration | PASS | 1931 ms | `test-results/run-all/03-unit-and-integration.log` |
+| Coverage | PASS | 2274 ms | `test-results/run-all/04-coverage.log` |
+| Installed-app smoke and cashier robot | PASS | 2268 ms | `test-results/run-all/05-installed-app-smoke-and-cashier-robot.log` |
+| Mutation | PASS | 9421366 ms | `test-results/run-all/06-mutation.log` |
+| Long and soak | PASS | 644 ms | `test-results/run-all/07-long-and-soak.log` |
+| Consolidated reports | PASS | 138 ms | `test-results/run-all/08-consolidated-reports.log` |
 
 ## Skipped / incomplete areas
 

@@ -19,9 +19,10 @@ const visibleIssues = failureSection && !failureSection.includes("| None recorde
 
 const notes = `## What's new in ${version}
 
-- Order entry has compact, consistent cart controls and a scrollable cart.
-- Table, Parcel and Delivery have icon controls with an overlay for order details.
-- Press F11 to toggle fullscreen on Windows.
+- The five order buttons are the same size, and the cart scrolls as one panel with its total and buttons.
+- The selected table and delivery phone/address are visible in the order cart.
+- Menu cards and page headings are more compact, with a consistent Back button.
+- New installs get a setup wizard and Business profile. Existing shops still open at sign-in and only see a dismissible profile reminder.
 
 ## Known issues
 
@@ -31,15 +32,15 @@ Failing test count: ${failureCount}
 
 ${visibleIssues}
 
-See KNOWN-ISSUES.md in the release source for incomplete areas and checks not yet done.
+GST calculations are not included yet; saved GST preferences do not change totals. Hardware testing and pilot sign-off still need to be completed.
 
 ## How to update
 
-Back up %APPDATA%\\Tyep POS on both PCs. Update the host first, then test a bill and a KOT print. After those checks pass, update the client. Both PCs must be on ${version}.
+Back up C:\\Users\\<name>\\AppData\\Roaming\\Tyep POS on every PC. Update the host first, print a test bill and a KOT, then update the client. Both PCs must be on ${version}. Existing shops open to the login screen as usual and can dismiss the “Complete your business profile” reminder.
 
 ## How to go back
 
-Install the Setup of v2.3.4 from the Releases page, then restore the backup.
+Install the Setup of 2.4.3 from the Releases page, then restore the backup.
 `;
 
 fs.writeFileSync(path.join(root, "release-notes.md"), notes, "utf8");

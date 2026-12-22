@@ -28,7 +28,8 @@ describe("New Order type selector", () => {
         expect(source).toContain("grid grid-cols-3 gap-2");
         expect(source).toContain("className={`${ORDER_SCREEN_BUTTON_CLASS} transition-colors");
         expect(source).toContain("lg:grid-cols-[6fr_4fr]");
-        expect(source).toContain('<aside className="pos-panel relative flex min-h-0 flex-1 flex-col overflow-y-auto p-5"');
+        expect(source).toContain('<aside ref={orderListRef} className="pos-panel relative flex min-h-0 flex-1 flex-col overflow-y-auto p-5"');
+        expect(source).toContain('className="flex-[1_0_auto]"');
         expect(source).toContain('className={`flex size-11 min-h-11 min-w-11 shrink-0 items-center justify-center rounded-[6px] border');
         expect(source).toContain('role="group" aria-label="Payment and order controls" className="flex shrink-0 gap-[5px] overflow-hidden rounded-[6px] border border-border bg-border"');
         expect(source).toContain('className={`flex size-11 min-h-11 min-w-11 items-center justify-center text-[10px]');

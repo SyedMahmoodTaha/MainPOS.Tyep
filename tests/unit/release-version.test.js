@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
     copyFileSync,
     mkdtempSync,
@@ -11,12 +12,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { verifyReleaseVersion } from "../../scripts/verify-release-version.cjs";
+import { buildUpdateManifest } from "../../scripts/write-update-manifest.cjs";
 
 describe("release tag validation", () => {
     it("accepts only a tag that matches the packaged app version", () => {
         const { version } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
 
-        expect(version).toBe("2.4.5");
+        expect(version).toBe("2.4.6");
         expect(() => verifyReleaseVersion(`v${version}`, version)).not.toThrow();
         expect(() => verifyReleaseVersion("v2.3.4", version))
             .toThrow(`Expected tag v${version}`);
@@ -63,9 +65,24 @@ describe("release tag validation", () => {
 
             expect(notes).toContain("- Windows scaling can make printed bills oversized.");
             expect(notes).toContain("- KOT printing does not match the preview.");
+            expect(notes).toContain("cart scrolls as one panel with its total and buttons.");
+            expect(notes).toContain("Both PCs must be on 2.4.2.");
+            expect(notes).toContain("Install the Setup of 2.4.3 from the Releases page");
             expect(notes).not.toContain("No additional known printing problems were recorded.");
         } finally {
             rmSync(tempRoot, { recursive: true, force: true });
         }
+    });
+
+    it("writes update metadata matching the installer name, size and SHA-512 hash", () => {
+        const content = Buffer.from("installer bytes");
+        const metadata = buildUpdateManifest("2.4.6", "Tyep-Setup-2.4.6.exe", content, "2026-12-22T00:00:00.000Z");
+        const expectedHash = createHash("sha512").update(content).digest("base64");
+
+        expect(metadata).toContain("version: 2.4.6");
+        expect(metadata).toContain("url: Tyep-Setup-2.4.6.exe");
+        expect(metadata).toContain(`sha512: ${expectedHash}`);
+        expect(metadata).toContain(`size: ${content.length}`);
+        expect(metadata).toContain("path: Tyep-Setup-2.4.6.exe");
     });
 });

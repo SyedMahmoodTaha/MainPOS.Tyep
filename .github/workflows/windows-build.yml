@@ -102,29 +102,44 @@ jobs:
       - name: Build release installer
         run: npm run build
 
-      - name: Publish Windows release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx electron-builder --win nsis --x64 --publish always
+      - name: Build Windows installer
+        run: npx electron-builder --win nsis --x64 --publish never
 
-      - name: Apply generated release notes
+      - name: Create update manifest
+        run: node scripts/write-update-manifest.cjs
+
+      - name: Publish and verify Windows release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ github.ref_name }}
         shell: pwsh
         run: |
-          $published = $false
-          for ($attempt = 1; $attempt -le 12; $attempt += 1) {
-            Start-Sleep -Seconds 10
-            gh release view "$env:RELEASE_TAG" 2>$null
-            if ($LASTEXITCODE -eq 0) {
-              gh release edit "$env:RELEASE_TAG" --title "Tyep $env:RELEASE_TAG" --notes-file release-notes.md --draft=false
-              if ($LASTEXITCODE -eq 0) {
-                $published = $true
-                break
-              }
-            }
+          $version = (node -p "require('./package.json').version").Trim()
+          $installer = Get-ChildItem release -Filter "Tyep Setup $version.exe" | Select-Object -First 1
+          $blockmap = Get-ChildItem release -Filter "Tyep Setup $version.exe.blockmap" | Select-Object -First 1
+          $manifest = Get-Item "release/latest.yml" -ErrorAction SilentlyContinue
+          if (-not $installer) { throw "The Windows installer was not built." }
+          if (-not $manifest) { throw "The update manifest latest.yml was not built." }
+
+          gh release create "$env:RELEASE_TAG" `
+            "$($installer.FullName)#Tyep-Setup-$version.exe" `
+            "$($blockmap.FullName)#Tyep-Setup-$version.exe.blockmap" `
+            "$($manifest.FullName)" `
+            --title "Tyep $env:RELEASE_TAG" `
+            --notes-file release-notes.md
+          if ($LASTEXITCODE -ne 0) { throw "Could not publish the Windows installer and update manifest." }
+
+          $release = gh release view "$env:RELEASE_TAG" --json isDraft,url,assets | ConvertFrom-Json
+          if ($release.isDraft) { throw "The GitHub release is still a draft." }
+          $assetNames = @($release.assets | ForEach-Object { $_.name })
+          foreach ($requiredAsset in @("Tyep-Setup-$version.exe", "latest.yml")) {
+            if ($assetNames -notcontains $requiredAsset) { throw "Published release is missing $requiredAsset." }
           }
-          if (-not $published) {
-            throw "The GitHub release was not visible or could not be edited after publishing."
+          New-Item -ItemType Directory -Force "release-check" | Out-Null
+          gh release download "$env:RELEASE_TAG" --pattern latest.yml --dir release-check
+          if ($LASTEXITCODE -ne 0) { throw "Could not download latest.yml from the published release." }
+          $metadata = Get-Content "release-check/latest.yml" -Raw
+          if ($metadata -notmatch "(?m)^version:\s*['""]?$version['""]?\s*$") {
+            throw "The published latest.yml does not declare version $version."
           }
+          Write-Host "Verified release $($release.url) with installer and version $version update manifest."
