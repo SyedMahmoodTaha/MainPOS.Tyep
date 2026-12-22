@@ -287,8 +287,8 @@ const Developer = () => {
     setMessage("Bill numbering reset to 001");
   };
   return (
-    <main className="min-h-screen bg-surface-0 px-4 py-6 text-text-1 sm:px-6">
-      <div className="mx-auto max-w-6xl">
+    <main className="h-screen overflow-x-hidden overflow-y-auto bg-surface-0 px-4 py-6 text-text-1 sm:px-6">
+      <div className="mx-auto w-full max-w-6xl min-w-0">
         <div className="mb-8 flex items-center gap-4">
           <Link
             to={backPath}
@@ -304,13 +304,13 @@ const Developer = () => {
             <h1 className="text-3xl font-semibold">{isAdmin ? "Developer Mode" : user.role === "Manager" ? "Menu Management" : "My Password"}</h1>
           </div>
         </div>
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid min-w-0 gap-4 lg:grid-cols-2">
           {canManageCatalog && <>
-          <section className="rounded-[20px] bg-surface-1 p-5">
+          <section className="min-w-0 rounded-[20px] bg-surface-1 p-5">
             <h2 className="mb-4 text-xl font-semibold">
               Menu items and pricing
             </h2>
-            <form onSubmit={addItem} className="grid gap-2 sm:grid-cols-2">
+            <form onSubmit={addItem} className="grid min-w-0 gap-2 sm:grid-cols-2">
               <input
                 required
                 placeholder="Item name"
@@ -318,7 +318,7 @@ const Developer = () => {
                 onChange={(e) =>
                   setNewItem({ ...newItem, name: e.target.value })
                 }
-                className="field"
+                className="field min-w-0"
               />
               <input
                 placeholder="Code (optional)"
@@ -326,7 +326,7 @@ const Developer = () => {
                 onChange={(e) =>
                   setNewItem({ ...newItem, code: e.target.value })
                 }
-                className="field"
+                className="field min-w-0"
               />
               <div className="relative h-10 self-start">
                 <select
@@ -366,7 +366,7 @@ const Developer = () => {
                 onChange={(e) =>
                   setNewItem({ ...newItem, price: e.target.value })
                 }
-                className="field"
+                className="field min-w-0"
               />
               <label className="flex items-center gap-2 text-sm text-text-3">
                 <input
@@ -384,7 +384,7 @@ const Developer = () => {
                 onChange={(e) =>
                   setNewItem({ ...newItem, variationNames: e.target.value })
                 }
-                className="field"
+                className="field min-w-0"
               />
               <input
                 placeholder="Variation prices: 100, 150, 200"
@@ -392,7 +392,7 @@ const Developer = () => {
                 onChange={(e) =>
                   setNewItem({ ...newItem, variationPrices: e.target.value })
                 }
-                className="field"
+                className="field min-w-0"
               />
               <button className="rounded-[10px] bg-accent px-3 py-2 text-sm font-semibold text-ink sm:col-span-2">
                 Add item
@@ -408,7 +408,7 @@ const Developer = () => {
                 className="field"
               />
             </label>
-            <div className="mt-4 max-h-[32rem] space-y-2 overflow-y-auto overscroll-contain pr-2">
+            <div className="mt-4 max-h-[32rem] min-w-0 space-y-2 overflow-y-auto overscroll-contain pr-2">
               {filteredMenuItems.map((item) => (
                 <div
                   key={item.id}
@@ -452,7 +452,7 @@ const Developer = () => {
               )}
             </div>
           </section>
-          <section className="rounded-[20px] bg-surface-1 p-5">
+          <section className="min-w-0 rounded-[20px] bg-surface-1 p-5">
             <h2 className="mb-4 text-xl font-semibold">Categories</h2>
             <form onSubmit={addCategory} className="flex gap-2">
               <input
@@ -472,9 +472,9 @@ const Developer = () => {
                 .map((category) => (
                   <span
                     key={category}
-                    className="flex items-center gap-2 rounded-full bg-surface-2 px-3 py-2 text-sm"
+                    className="flex max-w-full min-w-0 items-center gap-2 rounded-full bg-surface-2 px-3 py-2 text-sm"
                   >
-                    {category}
+                    <span className="min-w-0 break-all">{category}</span>
                     <button
                       type="button"
                       onClick={() => deleteCategory(category)}
@@ -489,7 +489,7 @@ const Developer = () => {
             </div>
           </section>
           </>}
-          {isAdmin && <section className="rounded-[20px] bg-surface-1 p-5">
+          {isAdmin && <section className="min-w-0 rounded-[20px] bg-surface-1 p-5">
             <h2 className="mb-4 text-xl font-semibold">Tables</h2>
             <form onSubmit={addTable} className="flex gap-2">
               <input
@@ -507,9 +507,9 @@ const Developer = () => {
               {tables.map((table) => (
                 <span
                   key={table}
-                  className="flex items-center gap-2 rounded-full bg-surface-2 px-3 py-2 text-sm"
+                  className="flex max-w-full min-w-0 items-center gap-2 rounded-full bg-surface-2 px-3 py-2 text-sm"
                 >
-                  {table}
+                  <span className="min-w-0 break-all">{table}</span>
                   <button
                     type="button"
                     onClick={() => deleteTable(table)}
@@ -524,9 +524,9 @@ const Developer = () => {
           </section>}
         </div>
         {isAdmin && (
-          <section className="mt-4 rounded-[20px] border border-border-danger bg-surface-1 p-5">
+          <section className="mt-4 w-full min-w-0 rounded-[20px] border border-border-danger bg-surface-1 p-5">
             <h2 className="text-lg font-semibold">Bill numbering</h2>
-            <p className="mt-1 text-sm text-text-3">
+            <p className="mt-1 min-w-0 break-words text-sm text-text-3">
               Reset the bill counter back to 001. All sales data and reports are
               preserved.
             </p>
