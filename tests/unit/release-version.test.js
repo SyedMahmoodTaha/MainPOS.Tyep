@@ -18,7 +18,7 @@ describe("release tag validation", () => {
     it("accepts only a tag that matches the packaged app version", () => {
         const { version } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
 
-        expect(version).toBe("2.4.6");
+        expect(version).toBe("2.4.7");
         expect(() => verifyReleaseVersion(`v${version}`, version)).not.toThrow();
         expect(() => verifyReleaseVersion("v2.3.4", version))
             .toThrow(`Expected tag v${version}`);
@@ -76,13 +76,13 @@ describe("release tag validation", () => {
 
     it("writes update metadata matching the installer name, size and SHA-512 hash", () => {
         const content = Buffer.from("installer bytes");
-        const metadata = buildUpdateManifest("2.4.6", "Tyep-Setup-2.4.6.exe", content, "2026-12-22T00:00:00.000Z");
+        const metadata = buildUpdateManifest("2.4.7", "Tyep.Setup.2.4.7.exe", content, "2026-12-22T00:00:00.000Z");
         const expectedHash = createHash("sha512").update(content).digest("base64");
 
-        expect(metadata).toContain("version: 2.4.6");
-        expect(metadata).toContain("url: Tyep-Setup-2.4.6.exe");
+        expect(metadata).toContain("version: 2.4.7");
+        expect(metadata).toContain("url: Tyep.Setup.2.4.7.exe");
         expect(metadata).toContain(`sha512: ${expectedHash}`);
         expect(metadata).toContain(`size: ${content.length}`);
-        expect(metadata).toContain("path: Tyep-Setup-2.4.6.exe");
+        expect(metadata).toContain("path: Tyep.Setup.2.4.7.exe");
     });
 });

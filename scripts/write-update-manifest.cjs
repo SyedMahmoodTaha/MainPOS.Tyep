@@ -21,7 +21,7 @@ const buildUpdateManifest = (version, fileName, fileContents, releaseDate = new 
 
 const writeUpdateManifest = ({ version, installerPath, manifestPath, releaseDate }) => {
   const fileContents = fs.readFileSync(installerPath);
-  const fileName = `Tyep-Setup-${version}.exe`;
+  const fileName = `Tyep.Setup.${version}.exe`;
   const manifest = buildUpdateManifest(version, fileName, fileContents, releaseDate);
   fs.writeFileSync(manifestPath, manifest, "utf8");
   return manifest;

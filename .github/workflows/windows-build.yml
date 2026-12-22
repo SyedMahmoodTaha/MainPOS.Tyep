@@ -119,11 +119,18 @@ jobs:
           $blockmap = Get-ChildItem release -Filter "Tyep Setup $version.exe.blockmap" | Select-Object -First 1
           $manifest = Get-Item "release/latest.yml" -ErrorAction SilentlyContinue
           if (-not $installer) { throw "The Windows installer was not built." }
+          if (-not $blockmap) { throw "The Windows installer blockmap was not built." }
           if (-not $manifest) { throw "The update manifest latest.yml was not built." }
 
+          New-Item -ItemType Directory -Force "release-upload" | Out-Null
+          $releaseInstaller = Join-Path "release-upload" "Tyep.Setup.$version.exe"
+          $releaseBlockmap = Join-Path "release-upload" "Tyep.Setup.$version.exe.blockmap"
+          Copy-Item $installer.FullName $releaseInstaller
+          Copy-Item $blockmap.FullName $releaseBlockmap
+
           gh release create "$env:RELEASE_TAG" `
-            "$($installer.FullName)#Tyep-Setup-$version.exe" `
-            "$($blockmap.FullName)#Tyep-Setup-$version.exe.blockmap" `
+            "$releaseInstaller" `
+            "$releaseBlockmap" `
             "$($manifest.FullName)" `
             --title "Tyep $env:RELEASE_TAG" `
             --notes-file release-notes.md
@@ -132,7 +139,7 @@ jobs:
           $release = gh release view "$env:RELEASE_TAG" --json isDraft,url,assets | ConvertFrom-Json
           if ($release.isDraft) { throw "The GitHub release is still a draft." }
           $assetNames = @($release.assets | ForEach-Object { $_.name })
-          foreach ($requiredAsset in @("Tyep-Setup-$version.exe", "latest.yml")) {
+          foreach ($requiredAsset in @("Tyep.Setup.$version.exe", "latest.yml")) {
             if ($assetNames -notcontains $requiredAsset) { throw "Published release is missing $requiredAsset." }
           }
           New-Item -ItemType Directory -Force "release-check" | Out-Null
