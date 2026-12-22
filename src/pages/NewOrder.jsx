@@ -1226,7 +1226,7 @@ const NewOrder = () => {
                             </p>
                         )}
 
-                        <aside className="pos-panel relative flex min-h-0 flex-1 flex-col overflow-hidden p-5">
+                        <aside className="pos-panel relative flex min-h-0 flex-1 flex-col overflow-y-auto p-5" style={{ scrollbarWidth: "thin" }}>
                             <div className="flex shrink-0 items-center border-b border-border pb-3">
                                 <div role="group" aria-label="Order type" className="flex shrink-0 gap-px overflow-hidden rounded-[6px] border border-border bg-border">
                                     {[
