@@ -11,8 +11,10 @@ describe("Developer Mode responsive layout", () => {
         expect(source).toContain('className="mt-4 w-full min-w-0 rounded-[20px]');
     });
 
-    it("allows long category and table names to wrap instead of forcing horizontal overflow", () => {
-        expect(source.match(/className="min-w-0 break-all"/g)).toHaveLength(2);
-        expect(source).toContain("max-w-full min-w-0 items-center gap-2 rounded-full");
+    it("renders categories and tables as compact rows with accessible delete targets", () => {
+        expect(source).toContain('grid max-h-64 grid-cols-1 gap-2 overflow-y-auto overscroll-contain pr-1 sm:grid-cols-2');
+        expect(source).toContain('className="flex min-w-0 items-center justify-between gap-2 rounded-[12px] border border-border bg-surface-0');
+        expect(source.match(/className="flex size-11 shrink-0 items-center justify-center rounded-\[10px\]/g)).toHaveLength(2);
+        expect(source).not.toContain("rounded-full bg-surface-2 px-3 py-2 text-sm");
     });
 });

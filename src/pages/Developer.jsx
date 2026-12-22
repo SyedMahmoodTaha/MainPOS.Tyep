@@ -453,73 +453,94 @@ const Developer = () => {
             </div>
           </section>
           <section className="min-w-0 rounded-[20px] bg-surface-1 p-5">
-            <h2 className="mb-4 text-xl font-semibold">Categories</h2>
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <h2 className="text-xl font-semibold">Categories</h2>
+              <span className="rounded-full bg-surface-2 px-2.5 py-1 text-xs font-medium text-text-3">
+                {catalog.categories.filter((category) => !isSpecialCategory(category)).length}
+              </span>
+            </div>
             <form onSubmit={addCategory} className="flex gap-2">
               <input
                 required
                 placeholder="New category"
                 value={newCategory}
                 onChange={(e) => setNewCategory(e.target.value)}
-                className="field min-w-0 flex-1"
+                className="field min-h-11 min-w-0 flex-1"
               />
-              <button className="rounded-[10px] bg-accent px-3 py-2 text-sm font-semibold text-ink">
+              <button className="min-h-11 shrink-0 rounded-[10px] bg-accent px-4 text-sm font-semibold text-ink transition-colors hover:bg-accent-hover">
                 Add
               </button>
             </form>
-            <div className="mt-4 flex flex-wrap gap-2">
+            <div className="mt-4 grid max-h-64 grid-cols-1 gap-2 overflow-y-auto overscroll-contain pr-1 sm:grid-cols-2">
               {catalog.categories
                 .filter((category) => !isSpecialCategory(category))
                 .map((category) => (
                   <span
                     key={category}
-                    className="flex max-w-full min-w-0 items-center gap-2 rounded-full bg-surface-2 px-3 py-2 text-sm"
+                    className="flex min-w-0 items-center justify-between gap-2 rounded-[12px] border border-border bg-surface-0 px-3 py-1.5 transition-colors hover:border-border-strong"
                   >
-                    <span className="min-w-0 break-all">{category}</span>
+                    <span className="min-w-0 truncate text-sm font-medium" title={category}>{category}</span>
                     <button
                       type="button"
                       onClick={() => deleteCategory(category)}
                       aria-label={`Delete category ${category}`}
                       title="Delete category"
-                      className="flex size-5 items-center justify-center rounded-full text-danger hover:bg-danger hover:text-solid-foreground"
+                      className="flex size-11 shrink-0 items-center justify-center rounded-[10px] text-text-3 transition-colors hover:bg-danger-soft hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                     >
-                      <FaTrashCan className="size-3" />
+                      <FaTrashCan className="size-4" />
                     </button>
                   </span>
                 ))}
+              {catalog.categories.filter((category) => !isSpecialCategory(category)).length === 0 && (
+                <p className="col-span-full rounded-[12px] border border-dashed border-border px-3 py-5 text-center text-sm text-text-3">
+                  No categories yet. Add one above.
+                </p>
+              )}
             </div>
           </section>
           </>}
           {isAdmin && <section className="min-w-0 rounded-[20px] bg-surface-1 p-5">
-            <h2 className="mb-4 text-xl font-semibold">Tables</h2>
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <h2 className="text-xl font-semibold">Tables</h2>
+              <span className="rounded-full bg-surface-2 px-2.5 py-1 text-xs font-medium text-text-3">
+                {tables.length}
+              </span>
+            </div>
             <form onSubmit={addTable} className="flex gap-2">
               <input
                 required
                 placeholder="Table name"
                 value={newTable}
                 onChange={(e) => setNewTable(e.target.value)}
-                className="field min-w-0 flex-1"
+                className="field min-h-11 min-w-0 flex-1"
               />
-              <button className="rounded-[10px] bg-accent px-3 py-2 text-sm font-semibold text-ink">
+              <button className="min-h-11 shrink-0 rounded-[10px] bg-accent px-4 text-sm font-semibold text-ink transition-colors hover:bg-accent-hover">
                 Add
               </button>
             </form>
-            <div className="mt-4 flex flex-wrap gap-2">
+            <div className="mt-4 grid max-h-64 grid-cols-1 gap-2 overflow-y-auto overscroll-contain pr-1 sm:grid-cols-2 lg:grid-cols-3">
               {tables.map((table) => (
-                <span
+                <div
                   key={table}
-                  className="flex max-w-full min-w-0 items-center gap-2 rounded-full bg-surface-2 px-3 py-2 text-sm"
+                  className="flex min-w-0 items-center justify-between gap-2 rounded-[12px] border border-border bg-surface-0 px-3 py-1.5 transition-colors hover:border-border-strong"
                 >
-                  <span className="min-w-0 break-all">{table}</span>
+                  <span className="min-w-0 truncate text-sm font-medium" title={table}>{table}</span>
                   <button
                     type="button"
                     onClick={() => deleteTable(table)}
                     aria-label={`Delete table ${table}`}
-                    className="text-danger"
+                    title={`Delete table ${table}`}
+                    className="flex size-11 shrink-0 items-center justify-center rounded-[10px] text-text-3 transition-colors hover:bg-danger-soft hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                   >
-                    &times;
+                    <FaTrashCan className="size-4" />
                   </button>
-                </span>
+                </div>
               ))}
+              {tables.length === 0 && (
+                <p className="col-span-full rounded-[12px] border border-dashed border-border px-3 py-5 text-center text-sm text-text-3">
+                  No tables yet. Add one above.
+                </p>
+              )}
             </div>
           </section>}
         </div>
