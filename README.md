@@ -19,7 +19,7 @@ Install the one-time Setup on the host first, open it, and confirm the existing 
 
 On a brand-new installation with no saved users, Tyep asks you to create a private Admin name, username, and password. Existing saved accounts are not replaced. Set up the host account first; a client will receive it through the existing sync.
 
-After backing up the POS data, open **Settings > Bill printing preference**. Choose **Cashier bill** or **KOT**, then use **Print test bill** or **Print test KOT** to send the matching sample to the selected printer. These tests do not create real orders.
+After backing up the POS data, open **Settings > Bill printing preference** to choose and preview the **Cashier bill** or **KOT** layout, then save the preference.
 
 ## Publishing a new version
 

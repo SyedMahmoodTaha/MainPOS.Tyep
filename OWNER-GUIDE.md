@@ -46,17 +46,15 @@ After the physical HL300 test and the pilot/UAT are accepted, update `OWNER-SIGN
 7. `INCOMPLETE` means some acceptance areas have not run. It is not a pass.
 8. Automated CI is not evidence that the HL300 or live pilot passed.
 
-## Test a Printer
+## Configure a Printer
 
 1. Open **Settings**.
-2. Select the **Kitchen** printer or network printer.
-3. Select the **Cashier** printer or network printer.
+2. Select the **Kitchen** printer or enter its network IP.
+3. Select the **Cashier** printer or enter its network IP.
 4. Set **Dots per line** to match the printer: normally 576 for 80 mm, 512 for a narrower 80 mm model, or 384 for 58 mm.
-5. Leave **Print method** on **Direct (recommended)** unless advanced testing requires Windows driver.
+5. Leave **Print method** on **Direct (recommended)** unless you need the Windows driver.
 6. Press **Save printer settings**.
-7. Press **Print test sheet** and compare the black bar, gradient, logo, text, ruler, and frame with the saved picture from **Open last printed bill picture**.
-8. Press **Print test bill** for the cashier printer and **Print test KOT** for the kitchen printer.
-9. If a print fails, press **Retry print** after checking the printer is powered on and has paper.
+7. Open **Bill printing preference** to review and save the cashier and KOT layouts.
 
 ## Backup Restore
 

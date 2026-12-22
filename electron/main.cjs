@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, nativeImage, shell, Menu, session, clipboard } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, nativeImage, Menu, session, clipboard } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
@@ -19,7 +19,6 @@ const {
     normalizePrintDarkness,
     normalizePrintMethod,
     rasterizeLogoBitmap,
-    rasterBitmapToRgba,
     trimTrailingWhiteRows,
     wrapTextByWords,
 } = require("./print-core.cjs");
@@ -561,48 +560,7 @@ const isSyncClientMode = () => {
     return syncSettings.enabled && syncSettings.mode === "client";
 };
 
-const saveRasterProofImages = (captureName, width, height, raster, decodedRaster, capturedImage) => {
-    if (isSyncClientMode()) return;
-    const directory = path.join(app.getPath("userData"), "print-captures");
-    fs.mkdirSync(directory, { recursive: true });
-    const safeName = String(captureName || "receipt").replace(/[^a-z0-9_-]/gi, "-");
-    const prefix = `${Date.now()}-${safeName}-${crypto.randomUUID()}`;
-    const sentImage = nativeImage.createFromBitmap(rasterBitmapToRgba(width, height, raster), { width, height });
-    const decodedImage = nativeImage.createFromBitmap(
-        rasterBitmapToRgba(decodedRaster.width, decodedRaster.height, decodedRaster.bitmap),
-        { width: decodedRaster.width, height: decodedRaster.height },
-    );
-    fs.writeFileSync(path.join(directory, `${prefix}-capture.png`), capturedImage.toPNG());
-    fs.writeFileSync(path.join(directory, `${prefix}-sent.png`), sentImage.toPNG());
-    fs.writeFileSync(path.join(directory, `${prefix}-decoded.png`), decodedImage.toPNG());
-
-    const sentFiles = fs.readdirSync(directory)
-        .filter((name) => name.endsWith("-sent.png"))
-        .sort()
-        .reverse();
-    for (const oldSentFile of sentFiles.slice(20)) {
-        const oldPrefix = oldSentFile.slice(0, -"-sent.png".length);
-        for (const suffix of ["-capture.png", "-sent.png", "-decoded.png"]) {
-            const oldFile = path.join(directory, `${oldPrefix}${suffix}`);
-            if (fs.existsSync(oldFile)) fs.unlinkSync(oldFile);
-        }
-    }
-};
-
-const saveWindowsPrintProof = (destination, image) => {
-    if (isSyncClientMode()) return;
-    const directory = path.join(app.getPath("userData"), "print-captures");
-    fs.mkdirSync(directory, { recursive: true });
-    const prefix = `${Date.now()}-${destination}-${crypto.randomUUID()}`;
-    fs.writeFileSync(path.join(directory, `${prefix}-windows-driver.png`), image.toPNG());
-    const savedProofs = fs.readdirSync(directory)
-        .filter((name) => name.endsWith("-windows-driver.png"))
-        .sort()
-        .reverse();
-    for (const oldProof of savedProofs.slice(20)) fs.unlinkSync(path.join(directory, oldProof));
-};
-
-const renderReceiptHtmlToEscPos = async (html, paperWidth, pageWidthMm, hasBottomFeedSpace, captureName = "", includeFinish = true, dotsPerLine, printDarkness = 50) => {
+const renderReceiptHtmlToEscPos = async (html, paperWidth, pageWidthMm, hasBottomFeedSpace, includeFinish = true, dotsPerLine, printDarkness = 50) => {
     const rollWidth = Number(paperWidth) === 58 ? 58 : 80;
     const printerWidth = normalizeDotsPerLine(dotsPerLine, rollWidth === 58 ? 384 : 576);
     if (rollWidth === 58 && printerWidth !== 384) {
@@ -708,8 +666,6 @@ const renderReceiptHtmlToEscPos = async (html, paperWidth, pageWidthMm, hasBotto
         if (decodedRaster.width !== width || decodedRaster.height !== height || !decodedRaster.bitmap.equals(raster)) {
             throw new Error("The printer image did not match the ESC/POS data. It was not sent.");
         }
-        saveRasterProofImages(captureName, width, height, raster, decodedRaster, resizedImage);
-
         return Buffer.concat([
             Buffer.from([0x1b, 0x40]),
             rasterCommands,
@@ -1635,7 +1591,6 @@ const printOrder = async (event, payload = {}) => {
             rollWidth,
             pageWidthMm,
             hasBottomFeedSpace,
-            `${layoutDestination}-ethernet`,
             true,
             savedSettings.dotsPerLine?.[destination],
             savedSettings.printDarkness,
@@ -1656,7 +1611,6 @@ const printOrder = async (event, payload = {}) => {
                 rollWidth,
                 pageWidthMm,
                 hasBottomFeedSpace,
-                `${layoutDestination}-direct`,
                 false,
                 savedSettings.dotsPerLine?.[destination],
                 savedSettings.printDarkness,
@@ -1725,9 +1679,6 @@ const printOrder = async (event, payload = {}) => {
             Math.max(pageHeightPx, 300),
         );
         await new Promise((resolve) => setTimeout(resolve, 50));
-        const proof = await printWindow.webContents.capturePage();
-        if (proof.isEmpty()) throw new Error("Could not save the bill picture, so it was not sent to the printer.");
-        saveWindowsPrintProof(layoutDestination, proof);
         const pageWidthMicrons = widthMm * 1000;
         const pageHeightMicrons = Math.max(30000, Math.ceil((pageHeightPx * 25400) / 96) + 2000);
         console.info(`Printing ${destination} bill to "${deviceName}": measured ${pageHeightPx}px; page ${pageWidthMicrons}x${pageHeightMicrons} microns.`);
@@ -1967,18 +1918,6 @@ app.whenReady().then(() => {
     ipcMain.handle("tyep:get-printer-settings", () => {
         const saved = readPrinterSettings();
         return { kitchen: saved.kitchen, cashier: saved.cashier, dotsPerLine: saved.dotsPerLine, printDarkness: saved.printDarkness, logoDarkness: saved.logoDarkness, receiptOptions: saved.receiptOptions, billTemplates: saved.billTemplates, selectedBillTemplateId: saved.selectedBillTemplateId, selectedBillTemplateIds: saved.selectedBillTemplateIds, printCashierToKitchen: saved.printCashierToKitchen, printMethod: saved.printMethod };
-    });
-    ipcMain.handle("tyep:open-last-print-picture", async () => {
-        const directory = path.join(app.getPath("userData"), "print-captures");
-        if (!fs.existsSync(directory)) throw new Error("No saved bill picture is available yet. Print a bill first.");
-        const latest = fs.readdirSync(directory, { withFileTypes: true })
-            .filter((entry) => entry.isFile() && (entry.name.endsWith("-sent.png") || entry.name.endsWith("-windows-driver.png")))
-            .map((entry) => path.join(directory, entry.name))
-            .sort((left, right) => fs.statSync(right).mtimeMs - fs.statSync(left).mtimeMs)[0];
-        if (!latest) throw new Error("No saved bill picture is available yet. Print a bill first.");
-        const error = await shell.openPath(latest);
-        if (error) throw new Error(`Could not open the saved bill picture. ${error}`);
-        return true;
     });
     ipcMain.handle("tyep:set-printer-settings", (event, settings) => {
         const saved = writePrinterSettings({

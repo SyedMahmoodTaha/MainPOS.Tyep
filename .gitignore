@@ -5,6 +5,7 @@ dist/
 *.dmg
 *.zip
 *.app/
+*.pdf
 .DS_Store
 .env
 *.sqlite
@@ -16,3 +17,4 @@ reports/mutation/
 .stryker-tmp/
 test-results/
 playwright-report/
+/release-notes.md

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { FaArrowLeft, FaCamera, FaUser } from "react-icons/fa6";
 import { Link, useLocation } from "react-router-dom";
 import { getCurrentUser, getMyAccount, updateMyAccount } from "../utils/auth";
+import { readBusinessProfile, saveBusinessProfile } from "../utils/businessProfile";
 import LoadingSkeleton from "../components/shared/LoadingSkeleton";
 
 const emptyProfile = { photo: "", phone: "", address: "", email: "", emergencyContact: "", notes: "" };
@@ -13,6 +14,7 @@ const MyAccount = () => {
     const [account, setAccount] = useState(null);
     const [draft, setDraft] = useState({ name: user?.name || "", staffProfile: emptyProfile, password: "" });
     const [message, setMessage] = useState("");
+    const [businessProfileMessage, setBusinessProfileMessage] = useState("");
     const [isLoading, setIsLoading] = useState(true);
     const [isSaving, setIsSaving] = useState(false);
 
@@ -81,6 +83,48 @@ const MyAccount = () => {
         }
     };
 
+    const exportBusinessProfile = () => {
+        try {
+            const blob = new Blob([JSON.stringify(readBusinessProfile() || {}, null, 2)], { type: "application/json" });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = "tyep-business-profile.json";
+            link.click();
+            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+            setBusinessProfileMessage("Business profile exported.");
+        } catch (error) {
+            setBusinessProfileMessage(`Could not export the business profile: ${error.message}`);
+        }
+    };
+
+    const importBusinessProfile = (event) => {
+        const input = event.currentTarget;
+        const file = input.files?.[0];
+        input.value = "";
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = () => {
+            try {
+                const imported = JSON.parse(String(reader.result || ""));
+                if (!imported || typeof imported !== "object" || Array.isArray(imported)) {
+                    throw new Error("The profile file must contain a JSON object.");
+                }
+                delete imported.adminPassword;
+                delete imported.quickPin;
+                delete imported.password;
+                delete imported.passwords;
+                saveBusinessProfile(imported);
+                setBusinessProfileMessage("Business profile imported.");
+            } catch (error) {
+                setBusinessProfileMessage(`Could not import the business profile: ${error.message}`);
+            }
+        };
+        reader.onerror = () => setBusinessProfileMessage("Could not read the selected business profile file.");
+        reader.readAsText(file);
+    };
+
     return (
         <main className="min-h-screen bg-surface-0 px-4 py-6 text-text-1 sm:px-6">
             <div className="mx-auto max-w-3xl">
@@ -138,6 +182,29 @@ const MyAccount = () => {
                             {isSaving ? "Saving..." : "Save account"}
                         </button>
                     </form>
+                )}
+                {!isLoading && account && (
+                    <section className="mt-6 rounded-[20px] bg-surface-1 p-5 sm:p-7">
+                        <h2 className="text-xl font-semibold">Business profile</h2>
+                        <p className="mt-1 text-sm text-text-3">Manage your business details and profile backup.</p>
+                        <div className="mt-4 flex flex-wrap gap-2">
+                            <Link to="/business-profile" className="min-h-11 rounded-[10px] border border-border px-4 py-2.5 text-sm font-semibold hover:bg-surface-2">Edit business profile</Link>
+                            <button type="button" onClick={exportBusinessProfile} className="min-h-11 rounded-[10px] border border-border px-4 text-sm font-semibold hover:bg-surface-2">Export profile</button>
+                            <label className="min-h-11 cursor-pointer rounded-[10px] border border-border px-4 py-2.5 text-sm font-semibold hover:bg-surface-2">
+                                Import profile
+                                <input type="file" accept="application/json,.json" className="hidden" onChange={importBusinessProfile} />
+                            </label>
+                            <Link to="/business-profile" className="min-h-11 rounded-[10px] border border-border px-4 py-2.5 text-sm font-semibold hover:bg-surface-2">Run setup again</Link>
+                        </div>
+                        {businessProfileMessage && (
+                            <p
+                                role={businessProfileMessage.startsWith("Could not") ? "alert" : "status"}
+                                className={`mt-4 text-sm ${businessProfileMessage.startsWith("Could not") ? "text-danger" : "text-success-text"}`}
+                            >
+                                {businessProfileMessage}
+                            </p>
+                        )}
+                    </section>
                 )}
                 {message && (
                     <p

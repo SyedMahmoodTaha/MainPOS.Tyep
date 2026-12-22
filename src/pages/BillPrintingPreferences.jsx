@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { FaArrowLeft } from "react-icons/fa6";
 import { Link, useLocation } from "react-router-dom";
-import { printOrder, readWebPrinterSettings, renderPrintableAreaCheckHtml, renderReceiptHtml, saveWebPrinterSettings } from "../utils/orderStorage";
+import { readWebPrinterSettings, renderReceiptHtml, saveWebPrinterSettings } from "../utils/orderStorage";
 import { BILL_FIELD_DEFINITIONS, defaultBillTemplates, normalizeBillTemplateSelection, normalizeBillTemplates } from "../utils/billTemplates";
 import BillLayoutControls from "./BillLayoutControls";
 import { pushSharedDataToHost } from "../utils/networkSync";
@@ -33,7 +33,6 @@ const BillPrintingPreferences = () => {
     const [draggedField, setDraggedField] = useState(null);
     const [previewOrderType, setPreviewOrderType] = useState("Parcel");
     const [message, setMessage] = useState("");
-    const [testPrintBusy, setTestPrintBusy] = useState(false);
 
     useEffect(() => {
         const loadTemplates = async () => {
@@ -121,65 +120,9 @@ const BillPrintingPreferences = () => {
             if (cashierTemplate) syncBusinessProfileFromBillTemplate(cashierTemplate);
             void pushSharedDataToHost("printer-settings-sync", { settings: payload });
             setMessage("Bill layout preference saved");
-            return true;
         } catch (error) {
             console.error("Could not save bill layout preference", error);
             setMessage("Could not save bill layout preference");
-            return false;
-        }
-    };
-
-    const printTestBill = async () => {
-        setTestPrintBusy(true);
-        const saved = await saveTemplates();
-        if (!saved) {
-            setTestPrintBusy(false);
-            return;
-        }
-        const testPrintName = destination === "kitchen" ? "test KOT" : "test bill";
-        setMessage(`Sending ${testPrintName} to the selected printer...`);
-        try {
-            const printed = await printOrder(previewOrderForType, destination, {
-                includeKitchenCopy: false,
-                templateDestination: destination,
-            });
-            setMessage(printed
-                ? `${destination === "kitchen" ? "Test KOT" : "Test bill"} sent to the selected printer`
-                : `${destination === "kitchen" ? "Test KOT" : "Test bill"} could not be printed`);
-        } catch (error) {
-            console.error(`Could not print the layout ${testPrintName}`, error);
-            setMessage(`Could not print ${testPrintName}: ${error.message}`);
-        } finally {
-            setTestPrintBusy(false);
-        }
-    };
-
-    const printPrintableAreaCheck = async () => {
-        setTestPrintBusy(true);
-        const saved = await saveTemplates();
-        if (!saved) {
-            setTestPrintBusy(false);
-            return;
-        }
-        setMessage("Sending printable-area ruler to the cashier printer...");
-        try {
-            const htmlOverride = renderPrintableAreaCheckHtml(selectedTemplate.paperWidth);
-            const printed = await printOrder({
-                orderNumber: "AREA-CHECK",
-                orderType: "Delivery",
-                cart: [],
-                createdAt: new Date().toISOString(),
-            }, "cashier", {
-                includeKitchenCopy: false,
-                templateDestination: "cashier",
-                htmlOverride,
-            });
-            setMessage(printed ? "Printable-area ruler sent to the cashier printer" : "Printable-area ruler could not be printed");
-        } catch (error) {
-            console.error("Could not print the printable-area ruler", error);
-            setMessage(`Could not print printable-area ruler: ${error.message}`);
-        } finally {
-            setTestPrintBusy(false);
         }
     };
 
@@ -213,12 +156,6 @@ const BillPrintingPreferences = () => {
                     <label className="mt-6 flex items-start gap-3 rounded-[12px] border border-border bg-surface-0 p-3 text-sm"><input type="checkbox" checked={settings.printCashierToKitchen} onChange={(event) => setSettings((current) => ({ ...current, printCashierToKitchen: event.target.checked }))} className="mt-0.5 size-4" /><span><span className="block font-semibold">Cashier print also prints KOT</span><span className="mt-1 block text-xs text-text-3">Disabled by default. Enable this when one cashier print should send a bill to both printers.</span></span></label>
                     <div className="mt-4 flex flex-wrap items-center gap-3">
                         <button type="button" onClick={saveTemplates} className="rounded-[12px] bg-accent px-5 py-3 font-semibold text-ink hover:bg-accent-hover">Save bill preference</button>
-                        <button type="button" onClick={() => void printTestBill()} disabled={testPrintBusy} className="rounded-[12px] border border-border-strong px-5 py-3 font-semibold text-text-1 hover:bg-surface-2 disabled:opacity-50">
-                            {testPrintBusy ? "Printing..." : destination === "kitchen" ? "Print test KOT" : "Print test bill"}
-                        </button>
-                        {destination === "cashier" && selectedTemplate.layout === "lassi-shop" && <button type="button" onClick={() => void printPrintableAreaCheck()} disabled={testPrintBusy} className="rounded-[12px] border border-border-strong px-5 py-3 font-semibold text-text-1 hover:bg-surface-2 disabled:opacity-50">
-                            {testPrintBusy ? "Printing..." : "Check printable area"}
-                        </button>}
                         {message && <p className="text-sm text-success-text" role="status">{message}</p>}
                     </div>
                 </section>

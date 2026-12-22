@@ -9,4 +9,11 @@ describe("New Order details dropdown", () => {
         expect(source).toContain('aria-label={`${orderType} details`}');
         expect(source).not.toContain("order-details-panel");
     });
+
+    it("closes after Enter commits the current details", () => {
+        expect(source).toContain("const handleOrderDetailsKeyDown = (event) =>");
+        expect(source).toContain('event.key !== "Enter"');
+        expect(source).toContain("setDetailsOpen(false);");
+        expect(source).toContain("onKeyDown={handleOrderDetailsKeyDown}");
+    });
 });

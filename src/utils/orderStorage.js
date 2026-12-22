@@ -737,31 +737,6 @@ export const renderReceiptHtml = (order, destination, configuredOptions = {}, pr
     </style></head><body class="${isKotLayout ? "kot-layout" : ""}">${template.layout === "custom" ? customElements : `${options.logo || (!isKotLayout && options.businessName) ? `<div class="header">${options.logo ? `<div class="logo-box"><img src="${escapeHtml(logoSrc)}" alt="Logo" /></div>` : ""}${!isKotLayout && options.businessName ? `<div class="brand">${escapeHtml(template.headerPhoneNumber || template.businessName || "Lassi Shop")}</div>` : ""}</div>` : ""}${!isKotLayout && template.headerText ? `<p class="footer">${escapeHtml(template.headerText)}</p>` : ""}${title ? `<div class="header-line"><h1>${title}</h1></div>` : ""}<div class="meta-box">${bodyMarkup}</div>`}${paymentStatusMarkup}</body></html>`;
 };
 
-export const renderPrintableAreaCheckHtml = (paperWidth = 80) => {
-    const rollWidth = Number(paperWidth) === 58 ? 58 : 80;
-    const pageWidthMm = rollWidth === 80 ? 79 : 58;
-    const rulerTicks = Array.from({ length: Math.floor(pageWidthMm / 5) + 1 }, (_, index) => {
-        const position = index * 5;
-        const major = position % 10 === 0;
-        const length = major ? 8 : 5;
-        return `<line x1="${position}" y1="0" x2="${position}" y2="${length}" /><line x1="${position}" y1="30" x2="${position}" y2="${30 - length}" />`;
-    }).join("");
-    const rulerLabels = Array.from({ length: Math.floor(pageWidthMm / 10) + 1 }, (_, index) => {
-        const position = index * 10;
-        return `<text x="${position}" y="17" text-anchor="middle">${position}mm</text>`;
-    }).join("");
-    return `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light"><title>Printer printable area check</title><style>
-        @page { size: ${pageWidthMm}mm 45mm; margin: 0; }
-        * { box-sizing: border-box; }
-        html, body { width: ${pageWidthMm}mm; margin: 0; padding: 0; color: #000; background: #fff; color-scheme: light; font: 9px Arial, sans-serif; }
-        svg { display: block; width: ${pageWidthMm}mm; height: 30mm; overflow: visible; }
-        svg line, svg rect { fill: none; stroke: #000; stroke-width: 0.2; vector-effect: non-scaling-stroke; }
-        svg text { fill: #000; stroke: none; font: 2.5px Arial, sans-serif; }
-        p { margin: 1mm 0 0; text-align: center; }
-        .feed { height: 12mm; }
-    </style></head><body><svg viewBox="0 0 ${pageWidthMm} 30" xmlns="http://www.w3.org/2000/svg"><rect x="0.2" y="0.2" width="${pageWidthMm - 0.4}" height="29.6" />${rulerTicks}${rulerLabels}</svg><p>${pageWidthMm}mm page · marks every 5mm · print at 100%</p><div class="feed"></div></body></html>`;
-};
-
 const printSingleOrder = async (order, destination, selectedTemplate, templateDestination = destination, htmlOverride = "") => {
     const html = htmlOverride || renderReceiptHtml(order, templateDestination, selectedTemplate || defaultBillTemplates[0]);
     if (window.tyepDesktop) {

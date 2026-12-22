@@ -18,7 +18,7 @@ describe("release tag validation", () => {
     it("accepts only a tag that matches the packaged app version", () => {
         const { version } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
 
-        expect(version).toBe("2.4.7");
+        expect(version).toBe("2.4.8");
         expect(() => verifyReleaseVersion(`v${version}`, version)).not.toThrow();
         expect(() => verifyReleaseVersion("v2.3.4", version))
             .toThrow(`Expected tag v${version}`);
@@ -65,9 +65,11 @@ describe("release tag validation", () => {
 
             expect(notes).toContain("- Windows scaling can make printed bills oversized.");
             expect(notes).toContain("- KOT printing does not match the preview.");
-            expect(notes).toContain("cart scrolls as one panel with its total and buttons.");
+            expect(notes).toContain("Press Enter in order details to keep the entered values and close the details panel.");
             expect(notes).toContain("Both PCs must be on 2.4.2.");
-            expect(notes).toContain("Install the Setup of 2.4.3 from the Releases page");
+            expect(notes).toContain("Install the Setup from the previous release");
+            expect(notes).toContain("Real printer output and owner pilot/UAT sign-off have not been verified by automation.");
+            expect(notes).not.toContain("Failing test count:");
             expect(notes).not.toContain("No additional known printing problems were recorded.");
         } finally {
             rmSync(tempRoot, { recursive: true, force: true });

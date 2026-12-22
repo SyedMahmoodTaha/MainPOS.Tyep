@@ -44,7 +44,7 @@ Generated: 2026-12-22T19:09:22.522Z
 ## Known user-visible problems
 
 - At 100% Windows display scaling, printed bills can be oversized; print size can also vary between computers with different scaling.
-- The current KOT print layout does not match the preview. Both printing issues remain for a follow-up fix and are not included in 2.4.2.
+- KOT output has not been verified on the owner's target printer; actual layout can vary by printer and driver.
 
 ## Not done yet
 

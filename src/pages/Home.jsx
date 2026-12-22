@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { FaArrowRight, FaUtensils } from "react-icons/fa6";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import HomeClock from "../components/shared/HomeClock";
 import { getCurrentUser } from "../utils/auth";
 import { quickActionOptions, readQuickActionIds } from "../utils/quickActions";
@@ -15,12 +15,28 @@ const getGreeting = (hour) => {
 
 const Home = () => {
     const currentUser = getCurrentUser();
+    const navigate = useNavigate();
     const [quickActionIds] = useState(readQuickActionIds);
     const [businessProfile, setBusinessProfile] = useState(() => readBusinessProfile());
 
     useEffect(() => {
         recordFirstInteractive();
     }, []);
+
+    useEffect(() => {
+        const openNewOrder = (event) => {
+            if (event.code !== "Space" || event.repeat || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+            const target = event.target;
+            if (target instanceof HTMLElement && (
+                target.isContentEditable
+                || target.closest("input, textarea, select, button, a, [role='button'], [role='menuitem']")
+            )) return;
+            event.preventDefault();
+            navigate("/new-order");
+        };
+        window.addEventListener("keydown", openNewOrder);
+        return () => window.removeEventListener("keydown", openNewOrder);
+    }, [navigate]);
 
     const actions = quickActionOptions.filter(({ id, roles }) => (
         quickActionIds.includes(id) && (!roles || roles.includes(currentUser?.role))

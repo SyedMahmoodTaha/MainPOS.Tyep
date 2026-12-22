@@ -528,6 +528,12 @@ const NewOrder = () => {
         }
     };
 
+    const handleOrderDetailsKeyDown = (event) => {
+        if (event.key !== "Enter" || event.target instanceof HTMLTextAreaElement) return;
+        event.preventDefault();
+        setDetailsOpen(false);
+    };
+
     const handleShortcutSubmit = (event) => {
         if (event.key !== "Enter") return;
 
@@ -1280,7 +1286,7 @@ const NewOrder = () => {
                             </div>
 
                             {orderType && detailsOpen && (
-                                <section className="absolute left-4 right-4 top-[4.5rem] z-20 rounded-[12px] border border-border bg-surface-1 p-3 shadow-xl" aria-label={`${orderType} details`}>
+                                <section onKeyDown={handleOrderDetailsKeyDown} className="absolute left-4 right-4 top-[4.5rem] z-20 rounded-[12px] border border-border bg-surface-1 p-3 shadow-xl" aria-label={`${orderType} details`}>
                                     <div className="mb-2 flex items-center justify-between">
                                         <div>
                                             <h2 className="text-sm font-semibold">{orderType} details</h2>
