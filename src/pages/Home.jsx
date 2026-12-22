@@ -24,18 +24,33 @@ const Home = () => {
     }, []);
 
     useEffect(() => {
-        const openNewOrder = (event) => {
-            if (event.code !== "Space" || event.repeat || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+        const handleHomeShortcuts = (event) => {
+            if (event.repeat || event.defaultPrevented) return;
+            if (event.code === "Space" && event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) {
+                event.preventDefault();
+                document.getElementById("global-search-input")?.focus();
+                return;
+            }
+            if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
             const target = event.target;
             if (target instanceof HTMLElement && (
                 target.isContentEditable
                 || target.closest("input, textarea, select, button, a, [role='button'], [role='menuitem']")
             )) return;
-            event.preventDefault();
-            navigate("/new-order");
+            const key = event.key.toLowerCase();
+            if (key === "t") {
+                event.preventDefault();
+                navigate("/Tables", { state: { from: "/" } });
+            } else if (key === "o") {
+                event.preventDefault();
+                navigate("/Orders", { state: { from: "/" } });
+            } else if (event.code === "Space") {
+                event.preventDefault();
+                navigate("/new-order");
+            }
         };
-        window.addEventListener("keydown", openNewOrder);
-        return () => window.removeEventListener("keydown", openNewOrder);
+        window.addEventListener("keydown", handleHomeShortcuts);
+        return () => window.removeEventListener("keydown", handleHomeShortcuts);
     }, [navigate]);
 
     const actions = quickActionOptions.filter(({ id, roles }) => (

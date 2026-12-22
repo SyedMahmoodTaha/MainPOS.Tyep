@@ -58,4 +58,6 @@ Developer Mode now supports removing menu categories while moving their products
 
 The Home Quick Actions include New Order, Tables, Orders, Delivery, and Printer Settings. The mobile-first Delivery PWA, Firebase setup, rider workflow, and deployment notes are in [DAPP/README.md](./DAPP/README.md).
 
+On Home, press Space for New Order, T for Tables, O for Orders, or Ctrl+Space to focus global search. In New Order, press I for Item Code, S for menu search, or K for KOT search. These shortcuts do not intercept typing in fields or dialogs.
+
 Version 2.3.1 introduced the one-time installer migration, automatic updates, safer account setup, and printer fixes without changing the POS database layout.

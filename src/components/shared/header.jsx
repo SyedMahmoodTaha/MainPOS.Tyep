@@ -133,6 +133,7 @@ const Header = () => {
             <div className="flex items-center gap-3 rounded-[15px] border border-border-soft bg-surface-0 px-3 py-2 shadow-inner shadow-black/20 sm:gap-4 sm:px-5">
                 <FaSearch className="text-sm text-text-1 sm:text-base" />
                 <input
+                    id="global-search-input"
                     type="text"
                     value={searchQuery}
                     onChange={(event) => setSearchQuery(event.target.value)}

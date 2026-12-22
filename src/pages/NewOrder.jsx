@@ -189,6 +189,9 @@ const NewOrder = () => {
     const holdPanelRef = useRef(null);
     const notePanelRef = useRef(null);
     const variationPanelRef = useRef(null);
+    const menuSearchRef = useRef(null);
+    const kotSearchRef = useRef(null);
+    const itemCodeRef = useRef(null);
 
     useLayoutEffect(() => {
         const panel = notePanelRef.current;
@@ -207,6 +210,25 @@ const NewOrder = () => {
         const y = Math.min(rect.height, Math.max(0, variationOrigin.y - rect.top));
         panel.style.setProperty("--interaction-origin", `${x}px ${y}px`);
     }, [variationItem, variationOrigin]);
+
+    useEffect(() => {
+        const focusOrderField = (event) => {
+            if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            const target = event.target;
+            if (target instanceof HTMLElement && (
+                target.isContentEditable
+                || target.closest("input, textarea, select, [role='dialog']")
+            )) return;
+            const fields = { i: itemCodeRef, s: menuSearchRef, k: kotSearchRef };
+            const field = fields[event.key.toLowerCase()];
+            if (!field) return;
+            event.preventDefault();
+            field.current?.focus();
+        };
+        window.addEventListener("keydown", focusOrderField);
+        return () => window.removeEventListener("keydown", focusOrderField);
+    }, []);
+
     const updateHeldOrders = useCallback((update) => {
         const nextOrders = typeof update === "function" ? update(heldOrdersRef.current) : update;
         heldOrdersRef.current = nextOrders;
@@ -1135,6 +1157,7 @@ const NewOrder = () => {
                             <h2 className="text-xl font-semibold">Menu</h2>
                             <div className="mt-2 grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2">
                                 <input
+                                    ref={menuSearchRef}
                                     type="search"
                                     value={menuSearch}
                                     onChange={(event) => {
@@ -1146,6 +1169,7 @@ const NewOrder = () => {
                                     className="min-w-0 rounded-[10px] border border-border bg-surface-0 px-2 py-2 text-sm text-text-1 outline-none placeholder:text-subtle focus:border-border-accent"
                                 />
                                 <input
+                                    ref={kotSearchRef}
                                     type="search"
                                     value={kotSearch}
                                     onChange={(event) => {
@@ -1158,6 +1182,7 @@ const NewOrder = () => {
                                     className="min-w-0 rounded-[10px] border border-border bg-surface-0 px-2 py-2 text-sm text-text-1 outline-none placeholder:text-subtle focus:border-border-accent"
                                 />
                                 <input
+                                    ref={itemCodeRef}
                                     type="text"
                                     value={shortcutCode}
                                     onChange={(event) => {
